@@ -234,7 +234,14 @@ export class DatabaseStorage implements IStorage {
 
   async bulkCreateCaseLaw(entries: InsertCaseLaw[]): Promise<CaseLaw[]> {
     if (entries.length === 0) return [];
-    return await db.insert(caseLaw).values(entries).returning();
+    const BATCH_SIZE = 500;
+    const results: CaseLaw[] = [];
+    for (let i = 0; i < entries.length; i += BATCH_SIZE) {
+      const batch = entries.slice(i, i + BATCH_SIZE);
+      const inserted = await db.insert(caseLaw).values(batch).returning();
+      results.push(...inserted);
+    }
+    return results;
   }
 
   async getGithubKnowledgeCount(): Promise<number> {

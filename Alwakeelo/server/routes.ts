@@ -1616,7 +1616,7 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
         valid.push({ citation: e.citation.trim(), court: (e.court || "").trim(), title: e.title.trim(), summary: (e.summary || "").trim(), keywords: kw });
       }
       const created = valid.length > 0 ? await storage.bulkCreateCaseLaw(valid) : [];
-      res.status(201).json({ inserted: created.length, errors, entries: created });
+      res.status(201).json({ inserted: created.length, errors });
     } catch (err) {
       console.error("Error bulk creating case law:", err);
       res.status(500).json({ message: "Failed to bulk create case law" });
