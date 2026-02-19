@@ -1,8 +1,10 @@
 import { storage } from "./storage";
 import { queueAutoExtraction } from "./auto-extract-caselaw";
+import { extractText } from "unpdf";
 
 const GITHUB_REPO = "ijlalbintariq/law";
 const GITHUB_API_BASE = `https://api.github.com/repos/${GITHUB_REPO}`;
+const SUPPORTED_EXTENSIONS = [".txt", ".json", ".csv", ".pdf"];
 
 interface GithubItem {
   name: string;
@@ -42,7 +44,10 @@ async function fetchAllFilesRecursively(path: string = ""): Promise<GithubItem[]
 
   for (const item of items) {
     if (item.type === "file" && item.download_url) {
-      allFiles.push(item);
+      const ext = "." + (item.name.split(".").pop() || "").toLowerCase();
+      if (SUPPORTED_EXTENSIONS.includes(ext)) {
+        allFiles.push(item);
+      }
     } else if (item.type === "dir") {
       const subFiles = await fetchAllFilesRecursively(item.path);
       allFiles.push(...subFiles);
@@ -55,10 +60,24 @@ async function fetchAllFilesRecursively(path: string = ""): Promise<GithubItem[]
 async function fetchFileContent(file: GithubItem): Promise<string | null> {
   if (!file.download_url) return null;
   try {
+    const ext = "." + (file.name.split(".").pop() || "").toLowerCase();
     const res = await fetch(file.download_url, {
       headers: { "User-Agent": "AlWakeelo-LegalBot" },
     });
     if (!res.ok) return null;
+
+    if (ext === ".pdf") {
+      const buffer = await res.arrayBuffer();
+      const uint8 = new Uint8Array(buffer);
+      const pdfResult = await extractText(uint8, { mergePages: true });
+      const text = (pdfResult.text || "").trim();
+      if (!text) {
+        console.warn(`[GitHub Sync] PDF has no extractable text: ${file.path}`);
+        return null;
+      }
+      return text;
+    }
+
     return await res.text();
   } catch (err) {
     console.error(`[GitHub Sync] Failed to fetch ${file.path}:`, err);
