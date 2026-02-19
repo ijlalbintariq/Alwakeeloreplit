@@ -1,0 +1,8 @@
+{
+  "name": "workspace",
+  "private": true,
+  "scripts": {
+    "build": "cd Alwakeelo && npm run build",
+    "start": "cd Alwakeelo && npm run start"
+  }
+}

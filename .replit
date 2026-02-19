@@ -36,5 +36,5 @@ externalPort = 80
 
 [deployment]
 deploymentTarget = "autoscale"
-run = ["bash", "-c", "cd Alwakeelo && npm run start"]
-build = ["bash", "-c", "cd Alwakeelo && npm run build"]
+run = ["npm", "run", "start"]
+build = ["npm", "run", "build"]
