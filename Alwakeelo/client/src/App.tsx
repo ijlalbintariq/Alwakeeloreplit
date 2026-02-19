@@ -10,7 +10,9 @@ import LandingPage from "@/pages/landing";
 import AuthPage from "@/pages/auth";
 import DashboardPage from "@/pages/dashboard";
 import JudgmentSearchPage from "@/pages/judgment-search";
+import JudgmentViewPage from "@/pages/judgment-view";
 import StatuteSearchPage from "@/pages/statute-search";
+import StatuteViewPage from "@/pages/statute-view";
 import ChatPage from "@/pages/chat";
 import LegalDraftingPage from "@/pages/legal-drafting";
 import ContractDraftingPage from "@/pages/contract-drafting";
@@ -87,7 +89,9 @@ function Router({ onReady }: { onReady?: () => void }) {
         <Route path="/" component={DashboardPage} />
         <Route path="/dashboard" component={DashboardPage} />
         <Route path="/judgment-search" component={JudgmentSearchPage} />
+        <Route path="/judgment-view" component={JudgmentViewPage} />
         <Route path="/statute-search" component={StatuteSearchPage} />
+        <Route path="/statute-view/:id" component={StatuteViewPage} />
         <Route path="/al-wakeelo" component={ChatPage} />
         <Route path="/legal-drafting" component={LegalDraftingPage} />
         <Route path="/contract-drafting" component={ContractDraftingPage} />

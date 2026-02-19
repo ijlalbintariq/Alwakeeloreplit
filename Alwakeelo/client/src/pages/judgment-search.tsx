@@ -1,7 +1,9 @@
 import { useState, useEffect } from "react";
-import { Search, Loader2, ExternalLink, AlertCircle, Gavel, Sparkles, ChevronDown, ChevronUp, FileText, X, BookOpen, ShieldCheck, ShieldAlert } from "lucide-react";
+import { useLocation } from "wouter";
+import { Search, Loader2, ExternalLink, AlertCircle, Gavel, Sparkles, ChevronDown, ChevronUp, FileText, X, BookOpen, ShieldCheck, ShieldAlert, Eye } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { LegalMarkdown } from "@/components/legal-markdown";
+import { setJudgmentForView } from "./judgment-view";
 
 interface CaseLawResult {
   citation: string;
@@ -21,6 +23,7 @@ interface JudgmentSummaryData {
 }
 
 export default function JudgmentSearchPage() {
+  const [, setLocation] = useLocation();
   const [query, setQuery] = useState("");
   const [autoSearchDone, setAutoSearchDone] = useState(false);
   const [localResults, setLocalResults] = useState<CaseLawResult[]>([]);
@@ -237,6 +240,16 @@ export default function JudgmentSearchPage() {
                         <ExternalLink size={14} /> View Source
                       </a>
                     )}
+                    <button
+                      onClick={() => {
+                        setJudgmentForView(item);
+                        setLocation("/judgment-view");
+                      }}
+                      data-testid={`button-open-judgment-${idx}`}
+                      className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-widest py-3 px-5 rounded-xl transition-all bg-amber-500/10 text-amber-500 border border-amber-500/20 hover:bg-amber-500/20"
+                    >
+                      <Eye size={14} /> Open & Chat
+                    </button>
                     <button
                       onClick={() => handleGetSummary(item, idx)}
                       disabled={summaryLoading[idx]}

@@ -22,7 +22,7 @@ The project uses a three-directory monorepo pattern:
 - **State Management**: TanStack React Query for server state; no global client state library
 - **UI Components**: shadcn/ui (new-york style) built on Radix UI primitives with Tailwind CSS
 - **Styling**: Tailwind CSS with CSS variables for theming (light/dark mode support). Fonts: "Libre Baskerville" for headings, "Inter" for body text
-- **Key Pages**: Landing (`/`), Dashboard (`/dashboard`), Chat (`/chat`, `/chat/:id`), Documents (`/documents`), Admin Panel (`/admin`, admin-only), User Settings (`/settings`)
+- **Key Pages**: Landing (`/`), Dashboard (`/dashboard`), Chat/Al Wakeelo Engine (`/al-wakeelo`), Judgment Search (`/judgment-search`), Judgment View (`/judgment-view` — dedicated detail page with AI chat panel), Statute Search (`/statute-search`), Statute View (`/statute-view/:id` — dedicated detail page with TOC + AI chat panel), Legal Drafting (`/legal-drafting`), Contract Drafting (`/contract-drafting`), Case Documents (`/case-documents`), Bookmarks (`/bookmarks`), History (`/history`), Knowledge Vault (`/knowledge-vault`), Admin Panel (`/admin`), User Settings (`/settings`)
 - **Auth Hook**: `useAuth()` queries `/api/auth/user` — if 401, user is not authenticated. Login redirects to `/auth` page (standalone email/password + optional Google OAuth)
 
 ### Backend Architecture

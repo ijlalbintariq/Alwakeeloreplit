@@ -1976,6 +1976,71 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
 
   syncGithubKnowledge().catch(err => console.error("[GitHub Sync] Background sync failed:", err));
 
+  app.post("/api/ai/document-chat", async (req, res) => {
+    const userId = getUserId(req);
+    if (!userId) return res.sendStatus(401);
+    try {
+      const allowed = await checkUsageLimit(userId, "chat", res);
+      if (!allowed) return;
+
+      const { documentType, documentTitle, documentContent, messages } = req.body as {
+        documentType: string;
+        documentTitle: string;
+        documentContent: string;
+        messages: Array<{ role: string; content: string }>;
+      };
+
+      if (!documentTitle || !messages || messages.length === 0) {
+        return res.status(400).json({ message: "Missing required fields" });
+      }
+
+      const model = "gemini-3-flash-preview";
+
+      const docLabel = documentType === "judgment" ? "court judgment" : "statute/legal document";
+      const systemPrompt = `You are Al Wakeelo, a Pakistani legal assistant AI. You are helping the user understand a specific ${docLabel}.
+
+Document Title: ${documentTitle}
+
+Document Content (excerpt):
+${(documentContent || "").slice(0, 6000)}
+
+Instructions:
+- Answer questions specifically about this document
+- Cite specific sections, articles, or clauses when relevant
+- Provide clear, professional legal analysis
+- If the user asks about something not covered in the document, mention that and provide general legal guidance
+- Use proper Pakistani legal terminology
+- Format responses with clear headings and bullet points when helpful`;
+
+      const chatHistory = messages.slice(-10).map(m => ({
+        role: m.role === "user" ? "user" as const : "model" as const,
+        parts: [{ text: m.content }],
+      }));
+
+      const ai = getAI();
+      const completion = await ai.models.generateContent({
+        model,
+        contents: chatHistory,
+        config: {
+          systemInstruction: systemPrompt,
+          maxOutputTokens: 4096,
+        },
+      });
+
+      const aiResponse = completion.text || "I couldn't generate a response.";
+      const inputText = systemPrompt + messages.map(m => m.content).join("\n");
+      await logUsageCost(userId, "chat", model, inputText, aiResponse);
+
+      res.json({ content: aiResponse });
+    } catch (err: any) {
+      console.error("Error in document chat:", err);
+      if (err?.status === 429 || err?.message?.includes("429")) {
+        return res.status(429).json({ message: "Rate limit exceeded" });
+      }
+      res.status(500).json({ message: "Failed to generate response" });
+    }
+  });
+
   storage.cleanExpiredCache(7).then(count => {
     if (count > 0) console.log(`[Cache] Cleaned ${count} expired entries`);
   }).catch(() => {});
