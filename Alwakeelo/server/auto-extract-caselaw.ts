@@ -224,7 +224,7 @@ function extractKeywords(text: string, citation: string): string[] {
   return Array.from(keywords).slice(0, 8);
 }
 
-function nlpExtractCases(text: string): ExtractedCase[] {
+export function nlpExtractCases(text: string): ExtractedCase[] {
   const citations = extractCitationsFromText(text);
   const cases: ExtractedCase[] = [];
 

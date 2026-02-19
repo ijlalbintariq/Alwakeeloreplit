@@ -9,7 +9,7 @@ import { insertBookmarkSchema, insertSearchHistorySchema, statutes, caseLaw, thr
 import { eq } from "drizzle-orm";
 import { db } from "./db";
 import { syncGithubKnowledge } from "./github-sync";
-import { queueAutoExtraction } from "./auto-extract-caselaw";
+import { queueAutoExtraction, nlpExtractCases } from "./auto-extract-caselaw";
 import crypto from "crypto";
 import multer from "multer";
 import { extractText } from "unpdf";
@@ -1735,85 +1735,12 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
         return res.status(400).json({ message: "Document appears empty or too short to extract case law from." });
       }
 
-      const maxChars = 200000;
-      const truncated = content.length > maxChars;
-      const textForAI = truncated ? content.substring(0, maxChars) : content;
-
-      const extractionPrompt = `You are a Pakistani legal research expert. Analyze the following legal document text and extract ALL individual court cases/judgments found in it.
-
-For EACH case you find, extract:
-1. citation - The official case citation (e.g., "PLD 2024 Supreme Court 123", "2023 SCMR 456", "2024 YLR 789"). Use official law report abbreviations: PLD, SCMR, YLR, MLD, CLC, PCRLJ, PLJ.
-2. court - The court name (e.g., "Supreme Court of Pakistan", "Lahore High Court", "Sindh High Court")
-3. title - The case title/name (e.g., "State vs Muhammad Ahmed", "Sughran Bibi vs Government of Punjab")
-4. summary - A concise 1-3 sentence summary of the legal principle established or the key holding
-5. keywords - An array of 3-8 relevant legal keywords
-
-CRITICAL RULES:
-- Extract EVERY distinct case/judgment you can identify in the text
-- If you cannot determine a field with certainty, use your best professional judgment based on context
-- For citations, use the exact format found in the text
-- Do NOT invent or fabricate cases — only extract what is actually present in the document
-- If the document contains commentary or analysis alongside cases, focus on extracting the actual cases referenced
-
-Respond with ONLY valid JSON in this exact format (no markdown, no explanation):
-{"cases":[{"citation":"...","court":"...","title":"...","summary":"...","keywords":["..."]}]}
-
-If no cases can be identified, respond with: {"cases":[]}`;
-
-      let completion;
-      let usedModel = "gemini-3-pro-preview";
-      try {
-        completion = await getAI().models.generateContent({
-          model: "gemini-3-pro-preview",
-          contents: [{ role: "user", parts: [{ text: textForAI }] }],
-          config: {
-            maxOutputTokens: 16384,
-            systemInstruction: extractionPrompt,
-            temperature: 0.1,
-          },
-        });
-      } catch (proErr: any) {
-        if (proErr?.status === 429 || proErr?.message?.includes("RESOURCE_EXHAUSTED")) {
-          console.log("[Case Law Extract] Pro model rate-limited, falling back to Flash...");
-          usedModel = "gemini-3-flash-preview";
-          completion = await getAI().models.generateContent({
-            model: "gemini-3-flash-preview",
-            contents: [{ role: "user", parts: [{ text: textForAI }] }],
-            config: {
-              maxOutputTokens: 16384,
-              systemInstruction: extractionPrompt,
-              temperature: 0.1,
-            },
-          });
-        } else {
-          throw proErr;
-        }
-      }
-
-      const responseText = (completion.text || "").trim();
-      let jsonText = responseText;
-      const jsonMatch = responseText.match(/```(?:json)?\s*([\s\S]*?)```/);
-      if (jsonMatch) {
-        jsonText = jsonMatch[1].trim();
-      }
-
-      let parsed: { cases: Array<{ citation: string; court: string; title: string; summary: string; keywords: string[] }> };
-      try {
-        parsed = JSON.parse(jsonText);
-      } catch {
-        console.error("[Case Law Extract] Failed to parse AI response:", responseText.substring(0, 500));
-        return res.status(500).json({ message: "AI could not extract structured case law from this document. Try a clearer or shorter document." });
-      }
-
-      if (!parsed.cases || !Array.isArray(parsed.cases)) {
-        return res.status(500).json({ message: "AI response was not in the expected format. Please try again." });
-      }
-
-      const validCases = parsed.cases.filter(c => c.citation && c.title);
+      const extracted = nlpExtractCases(content);
+      const validCases = extracted.filter(c => c.citation && c.title);
 
       res.json({
         extracted: validCases.length,
-        truncated,
+        truncated: false,
         originalLength: content.length,
         cases: validCases,
       });
