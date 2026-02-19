@@ -30,6 +30,7 @@ export interface IStorage {
 
   createDocument(doc: InsertDocument & { userId: string }): Promise<Document>;
   getDocuments(userId: string): Promise<Document[]>;
+  getAllDocuments(): Promise<Document[]>;
   deleteDocument(id: number): Promise<void>;
 
   createBookmark(bookmark: InsertBookmark & { userId: string }): Promise<Bookmark>;
@@ -143,6 +144,10 @@ export class DatabaseStorage implements IStorage {
       .from(documents)
       .where(eq(documents.userId, userId))
       .orderBy(desc(documents.createdAt));
+  }
+
+  async getAllDocuments(): Promise<Document[]> {
+    return await db.select().from(documents);
   }
 
   async deleteDocument(id: number): Promise<void> {

@@ -356,6 +356,16 @@ export async function extractFromAllExistingSources(): Promise<void> {
       }
     }
     console.log(`[Auto-Extract] Queued ${statuteQueued} statute documents`);
+
+    const userDocs = await storage.getAllDocuments();
+    let userQueued = 0;
+    for (const doc of userDocs) {
+      if (doc.content && doc.content.length > 200) {
+        queueAutoExtraction(doc.content, `user:${doc.title}`);
+        userQueued++;
+      }
+    }
+    console.log(`[Auto-Extract] Queued ${userQueued} user Knowledge Vault documents`);
   } catch (err: any) {
     console.error("[Auto-Extract] Error scanning sources:", err?.message || err);
   }
