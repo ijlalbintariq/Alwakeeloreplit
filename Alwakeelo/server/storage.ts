@@ -40,10 +40,10 @@ export interface IStorage {
   addSearchHistory(entry: InsertSearchHistory & { userId: string }): Promise<SearchHistory>;
   getSearchHistory(userId: string): Promise<SearchHistory[]>;
 
-  searchStatutes(query: string): Promise<Statute[]>;
+  searchStatutes(query: string, limit?: number): Promise<Statute[]>;
   getAllStatutes(): Promise<Statute[]>;
 
-  searchCaseLaw(query: string): Promise<CaseLaw[]>;
+  searchCaseLaw(query: string, limit?: number): Promise<CaseLaw[]>;
   getAllCaseLaw(): Promise<CaseLaw[]>;
   getCaseLawCitations(): Promise<string[]>;
   createCaseLaw(entry: InsertCaseLaw): Promise<CaseLaw>;
@@ -182,7 +182,7 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(searchHistory.createdAt));
   }
 
-  async searchStatutes(query: string): Promise<Statute[]> {
+  async searchStatutes(query: string, limit: number = 10): Promise<Statute[]> {
     const pattern = `%${query}%`;
     return await db.select()
       .from(statutes)
@@ -193,14 +193,15 @@ export class DatabaseStorage implements IStorage {
           ilike(statutes.description, pattern),
           ilike(statutes.punishment, pattern)
         )
-      );
+      )
+      .limit(limit);
   }
 
   async getAllStatutes(): Promise<Statute[]> {
     return await db.select().from(statutes);
   }
 
-  async searchCaseLaw(query: string): Promise<CaseLaw[]> {
+  async searchCaseLaw(query: string, limit: number = 10): Promise<CaseLaw[]> {
     const pattern = `%${query}%`;
     return await db.select()
       .from(caseLaw)
@@ -211,7 +212,8 @@ export class DatabaseStorage implements IStorage {
           ilike(caseLaw.title, pattern),
           ilike(caseLaw.summary, pattern)
         )
-      );
+      )
+      .limit(limit);
   }
 
   async getAllCaseLaw(): Promise<CaseLaw[]> {
@@ -550,3 +552,18 @@ export class DatabaseStorage implements IStorage {
 }
 
 export const storage = new DatabaseStorage();
+
+export async function ensureSearchIndexes(): Promise<void> {
+  try {
+    await db.execute(sql`CREATE EXTENSION IF NOT EXISTS pg_trgm`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS idx_case_law_citation_trgm ON case_law USING gin (citation gin_trgm_ops)`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS idx_case_law_title_trgm ON case_law USING gin (title gin_trgm_ops)`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS idx_case_law_court_trgm ON case_law USING gin (court gin_trgm_ops)`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS idx_github_knowledge_title_trgm ON github_knowledge USING gin (title gin_trgm_ops)`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS idx_statutes_short_title_trgm ON statutes USING gin (short_title gin_trgm_ops)`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS idx_statutes_description_trgm ON statutes USING gin (description gin_trgm_ops)`);
+    console.log("Search indexes verified/created.");
+  } catch (err: any) {
+    console.warn("Could not create search indexes:", err?.message || err);
+  }
+}

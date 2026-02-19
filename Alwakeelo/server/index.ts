@@ -61,6 +61,8 @@ app.use((req, res, next) => {
 });
 
 (async () => {
+  const { ensureSearchIndexes } = await import("./storage");
+  await ensureSearchIndexes();
   await registerRoutes(httpServer, app);
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {

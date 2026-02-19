@@ -268,8 +268,8 @@ async function gatherKnowledgeContext(query: string): Promise<string> {
   const contextParts: string[] = [];
 
   const [statutesResult, caseLawResult, githubResult, adminResult] = await Promise.allSettled([
-    storage.searchStatutes(query),
-    storage.searchCaseLaw(query),
+    storage.searchStatutes(query, KNOWLEDGE_STATUTES_LIMIT),
+    storage.searchCaseLaw(query, KNOWLEDGE_CASELAW_LIMIT),
     storage.searchGithubKnowledge(query, KNOWLEDGE_SOURCES_PER_TIER),
     storage.searchAdminKnowledge(query, KNOWLEDGE_SOURCES_PER_TIER),
   ]);
