@@ -1,5 +1,5 @@
-import { useState, useRef, useEffect, useMemo } from "react";
-import { Scale, Send, Trash2, Bookmark, Loader2, AlertCircle, Share2, Check, Copy, Zap, Lock, Crown, ArrowUpRight } from "lucide-react";
+import { useState, useRef, useEffect, useCallback } from "react";
+import { Scale, Send, Trash2, Bookmark, Loader2, AlertCircle, Share2, Check, Copy, Zap, Lock, Crown, ArrowUpRight, X } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { LegalMarkdown } from "@/components/legal-markdown";
@@ -10,6 +10,8 @@ interface ChatMessage {
   role: "user" | "assistant";
   content: string;
 }
+
+const chatStateStore: Record<string, { messages: ChatMessage[]; shareUrl: string | null; sharedThreadId: number | null }> = {};
 
 export default function ChatPage() {
   return <ChatModule type="al-wakeelo" title="Al Wakeelo Engine" />;
@@ -24,22 +26,32 @@ interface UsageData {
 }
 
 export function ChatModule({ type, title, initialMessage }: { type: string; title?: string; initialMessage?: string }) {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const stored = chatStateStore[type];
+  const [messages, setMessages] = useState<ChatMessage[]>(stored?.messages || []);
   const [input, setInput] = useState(initialMessage || "");
   const [isLoading, setIsLoading] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
   const [turboMode, setTurboMode] = useState(false);
+  const [shareUrl, setShareUrl] = useState<string | null>(stored?.shareUrl || null);
+  const [sharedThreadId, setSharedThreadId] = useState<number | null>(stored?.sharedThreadId || null);
+  const [isSharing, setIsSharing] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const { data: usage } = useQuery<UsageData>({ queryKey: ["/api/usage"] });
   const canUseTurbo = usage?.tier === "pro" || usage?.tier === "enterprise";
 
   useEffect(() => {
+    chatStateStore[type] = { messages, shareUrl, sharedThreadId };
+  }, [messages, shareUrl, sharedThreadId, type]);
+
+  useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, isLoading]);
 
   useEffect(() => {
-    if (initialMessage) {
+    if (initialMessage && messages.length === 0) {
       handleSend(initialMessage);
     }
   }, []);
@@ -165,18 +177,13 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
     }
   };
 
-  const [shareUrl, setShareUrl] = useState<string | null>(null);
-  const [sharedThreadId, setSharedThreadId] = useState<number | null>(null);
-  const [isSharing, setIsSharing] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [shareError, setShareError] = useState<string | null>(null);
-
   const handleClear = () => {
     setMessages([]);
     setApiError(null);
     setShareUrl(null);
     setSharedThreadId(null);
     setShareError(null);
+    delete chatStateStore[type];
   };
 
   const handleShare = async () => {
@@ -189,24 +196,13 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
       if (!threadId) {
         const firstUserMsg = messages.find(m => m.role === "user");
         if (!firstUserMsg) throw new Error("No user message found");
-        const threadRes = await apiRequest("POST", "/api/threads", {
+        const threadRes = await apiRequest("POST", "/api/threads/save-for-share", {
           title: firstUserMsg.content.substring(0, 80) || "Al Wakeelo Conversation",
-          firstMessage: firstUserMsg.content,
+          messages: messages.map(m => ({ role: m.role, content: m.content })),
         });
         const thread = await threadRes.json();
         threadId = thread.id;
         setSharedThreadId(threadId);
-
-        for (let i = 0; i < messages.length; i++) {
-          const m = messages[i];
-          if (i === 0 && m.role === "user") continue;
-          if (i === 1 && m.role === "assistant") continue;
-          try {
-            await apiRequest("POST", `/api/threads/${threadId}/messages`, { message: m.content });
-          } catch {
-            // continue best-effort
-          }
-        }
       }
 
       const shareRes = await apiRequest("POST", `/api/threads/${threadId}/share`);
@@ -217,9 +213,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
         await navigator.clipboard.writeText(fullUrl);
         setCopied(true);
         setTimeout(() => setCopied(false), 3000);
-      } catch {
-        // clipboard may fail in some contexts
-      }
+      } catch {}
     } catch (err) {
       console.error("Share error:", err);
       setShareError("Failed to create share link. Please try again.");
@@ -234,9 +228,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 3000);
-    } catch {
-      // fallback - select text
-    }
+    } catch {}
   };
 
   return (
@@ -257,6 +249,9 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {shareError && (
+            <span className="text-[9px] text-red-400 font-bold">{shareError}</span>
+          )}
           {messages.length >= 2 && (
             <button
               onClick={shareUrl ? handleCopyShareUrl : handleShare}

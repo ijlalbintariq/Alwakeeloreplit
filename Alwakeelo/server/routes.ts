@@ -451,6 +451,37 @@ export async function registerRoutes(
     res.sendStatus(204);
   });
 
+  app.post("/api/threads/save-for-share", async (req, res) => {
+    const userId = getUserId(req);
+    if (!userId) return res.sendStatus(401);
+    try {
+      const { title, messages: msgs } = req.body as { title: string; messages: Array<{ role: string; content: string }> };
+      if (!Array.isArray(msgs) || msgs.length < 2) {
+        return res.status(400).json({ message: "At least 2 messages required" });
+      }
+      const validRoles = ["user", "assistant"];
+      const validMsgs = msgs.filter(m => validRoles.includes(m.role) && typeof m.content === "string" && m.content.length > 0);
+      if (validMsgs.length < 2) {
+        return res.status(400).json({ message: "Invalid message format" });
+      }
+      const thread = await storage.createThread({
+        userId,
+        title: title || msgs[0]?.content?.slice(0, 80) || "Al Wakeelo Conversation",
+      });
+      for (const m of validMsgs) {
+        await storage.createMessage({
+          threadId: thread.id,
+          role: m.role as "user" | "assistant",
+          content: m.content,
+        });
+      }
+      res.status(201).json(thread);
+    } catch (err) {
+      console.error("Error saving thread for share:", err);
+      res.status(500).json({ message: "Failed to save conversation" });
+    }
+  });
+
   app.post("/api/threads/:id/share", async (req, res) => {
     const userId = getUserId(req);
     if (!userId) return res.sendStatus(401);
