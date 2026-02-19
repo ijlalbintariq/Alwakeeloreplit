@@ -328,19 +328,13 @@ export class DatabaseStorage implements IStorage {
   }
 
   async logUsageCost(userId: string, feature: string, inputTokens: number, outputTokens: number, estimatedCost: number): Promise<void> {
-    await db.update(usageTracking)
-      .set({
-        inputTokens,
-        outputTokens,
-        estimatedCost: estimatedCost.toFixed(6),
-      })
-      .where(
-        and(
-          eq(usageTracking.userId, userId),
-          eq(usageTracking.feature, feature as any),
-          sql`${usageTracking.inputTokens} = 0`
-        )
-      );
+    await db.insert(usageTracking).values({
+      userId,
+      feature: feature as any,
+      inputTokens,
+      outputTokens,
+      estimatedCost: estimatedCost.toFixed(6),
+    });
   }
 
   async getCostAnalytics(): Promise<{ byFeature: Array<{ feature: string; totalQueries: number; totalInputTokens: number; totalOutputTokens: number; totalCost: string }>; totalCost: string; totalTokens: number }> {
