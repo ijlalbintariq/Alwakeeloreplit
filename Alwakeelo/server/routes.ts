@@ -15,7 +15,16 @@ import multer from "multer";
 import { extractText } from "unpdf";
 import mammoth from "mammoth";
 
-const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_API_KEY! });
+let _ai: GoogleGenAI | null = null;
+function getAI(): GoogleGenAI {
+  if (!_ai) {
+    if (!process.env.GOOGLE_API_KEY) {
+      throw new Error("GOOGLE_API_KEY environment variable is not set");
+    }
+    _ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_API_KEY });
+  }
+  return _ai;
+}
 
 const TOKEN_LIMITS = {
   chat: 4096,
@@ -381,7 +390,7 @@ export async function registerRoutes(
       const systemPromptFull = getLegalSystemPrompt() + knowledgeContext;
 
       const { content: aiResponse, fromCache } = await getCachedOrCall("chat", firstMessage, async () => {
-        const completion = await ai.models.generateContent({
+        const completion = await getAI().models.generateContent({
           model,
           contents: [
             { role: "user", parts: [{ text: firstMessage }] },
@@ -522,7 +531,7 @@ export async function registerRoutes(
       const model = "gemini-3-flash-preview";
       const systemPromptFull = getLegalSystemPrompt() + knowledgeContext;
 
-      const completion = await ai.models.generateContent({
+      const completion = await getAI().models.generateContent({
         model,
         contents: geminiContents,
         config: {
@@ -783,7 +792,7 @@ export async function registerRoutes(
 
         let fullContent = "";
         try {
-          const streamResponse = await ai.models.generateContentStream({
+          const streamResponse = await getAI().models.generateContentStream({
             model: usedModel,
             contents: geminiContents,
             config: {
@@ -804,7 +813,7 @@ export async function registerRoutes(
             console.log("[AI Chat] Pro model quota exceeded, falling back to flash model (stream)");
             usedModel = "gemini-3-flash-preview";
             fullContent = "";
-            const fallbackStream = await ai.models.generateContentStream({
+            const fallbackStream = await getAI().models.generateContentStream({
               model: usedModel,
               contents: geminiContents,
               config: {
@@ -846,7 +855,7 @@ export async function registerRoutes(
 
       const completion = await (async () => {
         try {
-          const result = await ai.models.generateContent({
+          const result = await getAI().models.generateContent({
             model: usedModel,
             contents: geminiContents,
             config: {
@@ -859,7 +868,7 @@ export async function registerRoutes(
           if (canUseTurbo && (turboErr?.status === 429 || turboErr?.message?.includes("quota") || turboErr?.message?.includes("rate"))) {
             console.log("[AI Chat] Pro model quota exceeded, falling back to flash model");
             usedModel = "gemini-3-flash-preview";
-            const fallback = await ai.models.generateContent({
+            const fallback = await getAI().models.generateContent({
               model: usedModel,
               contents: geminiContents,
               config: {
@@ -904,7 +913,7 @@ export async function registerRoutes(
       const { content: responseText, fromCache } = await getCachedOrCall("searchJudgments", query, async () => {
         const knowledgeContext = await gatherKnowledgeContext(query);
         const sysInstruction = `You are a Pakistani legal research assistant. Given a query, provide relevant Pakistani court judgments. Return a JSON object with a "judgments" key containing an array of judgment objects. Each object must have: citation (string), court (string), title (string), summary (string), keywords (array of strings), uri (string, can be empty). Only include real, verifiable Pakistani case citations (PLD, SCMR, YLR, MLD, CLC, PCRLJ). If unsure, provide fewer but accurate results.${knowledgeContext}`;
-        const completion = await ai.models.generateContent({
+        const completion = await getAI().models.generateContent({
           model,
           contents: [{ role: "user", parts: [{ text: query }] }],
           config: {
@@ -1096,7 +1105,7 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
           userInput = `Provide a general legal analysis around the TOPIC of this judgment. Remember: you do NOT have the actual judgment text, so do NOT fabricate case-specific details. Stay strictly within the relevant area of law.\n\nCitation: ${citation}${courtInfo}\nTitle: ${title}${contextInfo}`;
         }
 
-        const completion = await ai.models.generateContent({
+        const completion = await getAI().models.generateContent({
           model,
           contents: [{ role: "user", parts: [{ text: userInput }] }],
           config: {
@@ -1134,7 +1143,7 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
       const { content: responseText, fromCache } = await getCachedOrCall("searchStatutes", query, async () => {
         const knowledgeContext = await gatherKnowledgeContext(query);
         const sysInstruction = `You are a Pakistani legal research assistant. Given a query, provide relevant Pakistani statutes and legal provisions. Return a JSON object with a "statutes" key containing an array of statute objects. Each object must have: shortTitle (string), section (string), description (string), punishment (string), uri (string, can be empty), keywords (array of strings). Focus on Pakistani laws including PPC, CrPC, Constitution, Family Laws, Contract Act, etc.${knowledgeContext}`;
-        const completion = await ai.models.generateContent({
+        const completion = await getAI().models.generateContent({
           model,
           contents: [{ role: "user", parts: [{ text: query }] }],
           config: {
@@ -1176,7 +1185,7 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
         const knowledgeContext = await gatherKnowledgeContext(query);
         const sysInstruction = `${getLegalSystemPrompt()}\n\nYou are summarizing legal findings for the user. Provide a concise, authoritative summary of the findings in relation to their query. Be precise and cite relevant provisions.${knowledgeContext}`;
         const userInput = `Query: ${query}\n\nFindings:\n${JSON.stringify(findings, null, 2)}\n\nPlease provide a comprehensive summary of these findings.`;
-        const completion = await ai.models.generateContent({
+        const completion = await getAI().models.generateContent({
           model,
           contents: [
             { role: "user", parts: [{ text: userInput }] },
@@ -1214,7 +1223,7 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
         const sysInstruction = `${getLegalSystemPrompt()}\n\nYou are generating a detailed legal brief about a specific statute or legal provision. Provide comprehensive analysis including: scope, application, relevant case law citations, practical implications, and strategic considerations. Use the "Extensive yet Brief" style.${knowledgeContext}`;
         const userInput = `Generate a detailed legal brief for:\nTitle: ${shortTitle}\nSection: ${section}\nDescription: ${description}`;
         try {
-          const completion = await ai.models.generateContent({
+          const completion = await getAI().models.generateContent({
             model: briefModel,
             contents: [
               { role: "user", parts: [{ text: userInput }] },
@@ -1231,7 +1240,7 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
           if (proErr?.status === 429 || proErr?.message?.includes("quota") || proErr?.message?.includes("rate")) {
             console.log("[Brief] Pro model quota exceeded, falling back to flash model");
             briefModel = "gemini-3-flash-preview";
-            const fallback = await ai.models.generateContent({
+            const fallback = await getAI().models.generateContent({
               model: briefModel,
               contents: [
                 { role: "user", parts: [{ text: userInput }] },
@@ -1754,7 +1763,7 @@ If no cases can be identified, respond with: {"cases":[]}`;
       let completion;
       let usedModel = "gemini-3-pro-preview";
       try {
-        completion = await ai.models.generateContent({
+        completion = await getAI().models.generateContent({
           model: "gemini-3-pro-preview",
           contents: [{ role: "user", parts: [{ text: textForAI }] }],
           config: {
@@ -1767,7 +1776,7 @@ If no cases can be identified, respond with: {"cases":[]}`;
         if (proErr?.status === 429 || proErr?.message?.includes("RESOURCE_EXHAUSTED")) {
           console.log("[Case Law Extract] Pro model rate-limited, falling back to Flash...");
           usedModel = "gemini-3-flash-preview";
-          completion = await ai.models.generateContent({
+          completion = await getAI().models.generateContent({
             model: "gemini-3-flash-preview",
             contents: [{ role: "user", parts: [{ text: textForAI }] }],
             config: {
@@ -1918,7 +1927,7 @@ If no cases can be identified, respond with: {"cases":[]}`;
 
       const model = "gemini-3-flash-preview";
       const { content, fromCache } = await getCachedOrCall("toc-extract", `toc-${id}`, async () => {
-        const completion = await ai.models.generateContent({
+        const completion = await getAI().models.generateContent({
           model,
           contents: [{ role: "user", parts: [{ text: tocPrompt }] }],
           config: {

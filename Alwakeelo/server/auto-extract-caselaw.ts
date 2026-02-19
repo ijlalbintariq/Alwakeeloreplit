@@ -1,7 +1,16 @@
 import { GoogleGenAI } from "@google/genai";
 import { storage } from "./storage";
 
-const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_API_KEY! });
+let _ai: GoogleGenAI | null = null;
+function getAI(): GoogleGenAI {
+  if (!_ai) {
+    if (!process.env.GOOGLE_API_KEY) {
+      throw new Error("GOOGLE_API_KEY environment variable is not set");
+    }
+    _ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_API_KEY });
+  }
+  return _ai;
+}
 
 const EXTRACTION_PROMPT = `You are a Pakistani legal research expert. Analyze the following legal document text and extract ALL individual court cases/judgments found in it.
 
@@ -85,7 +94,7 @@ async function extractAndSave(text: string, source: string): Promise<void> {
 
     let completion;
     try {
-      completion = await ai.models.generateContent({
+      completion = await getAI().models.generateContent({
         model: "gemini-3-pro-preview",
         contents: [{ role: "user", parts: [{ text: textForAI }] }],
         config: {
@@ -97,7 +106,7 @@ async function extractAndSave(text: string, source: string): Promise<void> {
     } catch (proErr: any) {
       if (proErr?.status === 429 || proErr?.message?.includes("RESOURCE_EXHAUSTED")) {
         console.log(`[Auto-Extract] Pro model rate-limited, using Flash for: ${source}`);
-        completion = await ai.models.generateContent({
+        completion = await getAI().models.generateContent({
           model: "gemini-3-flash-preview",
           contents: [{ role: "user", parts: [{ text: textForAI }] }],
           config: {
