@@ -1,0 +1,45 @@
+Please review the existing system and confirm whether the following features are currently implemented. If not, they should be developed accordingly:
+
+Statute Search – Dynamic Table of Contents (NLP Powered)
+When a statute is searched and opened, the system should automatically generate a structured Table of Contents using NLP.
+
+The TOC should appear on the side panel of the document viewer.
+
+Each heading/section should be clickable for quick navigation within the document.
+
+User Case Document Management (Sidebar Storage)
+
+Users should be able to upload, add, and delete their case documents in a dedicated Case Documents sidebar.
+
+These saved documents should remain accessible to the user for future sessions.
+
+The system’s NLP engine should utilize these stored documents to provide context-aware responses.
+
+Central Data Bucket for AI Learning & Retrieval
+
+Any case law, document, or file uploaded in chat or elsewhere should be securely stored in a structured data bucket.
+
+This repository should enable improved case law retrieval, contextual understanding, and enhanced AI reasoning.
+
+Knowledge Vault Text Revision
+
+In the sidebar, remove the word “Global” from Knowledge Vault.
+
+Replace the text with:
+“Manage the Intelligence Registry of Your Own Al Wakeelo Counsel Engine.”
+
+Judgment Vault – AI Analysis Button Issue
+
+When a judgment is searched and opened, and the user clicks “Open & Chat”, the AI analysis feature is currently not functioning and the button appears unclickable.
+
+This issue must be reviewed and fixed so that AI-based contextual analysis works properly for that specific judgment.
+
+Bookmark Visual Confirmation
+
+When a user clicks “Save to Bookmark” in chat, the bookmark icon should immediately turn golden (or visually highlighted) to confirm successful saving.
+
+Chat History Thread Preservation
+
+The complete chat thread between the user and AI should be saved.
+
+Clicking a chat history entry should open a popup/modal displaying the full conversation (user queries and AI responses).
