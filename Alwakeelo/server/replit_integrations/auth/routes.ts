@@ -134,6 +134,9 @@ export function registerAuthRoutes(app: Express): void {
     const host = req.get("host") || "";
     const protocol = req.get("x-forwarded-proto") || req.protocol || "https";
     const redirectUri = `${protocol}://${host}/api/auth/google/callback`;
+    console.log("[Google OAuth] Redirect URI:", redirectUri);
+    console.log("[Google OAuth] Client ID:", clientId?.substring(0, 20) + "...");
+    console.log("[Google OAuth] Host:", host, "Proto:", protocol, "X-Forwarded-Proto:", req.get("x-forwarded-proto"));
     const params = new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirectUri,
