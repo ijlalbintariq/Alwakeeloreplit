@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { Scale, Send, Trash2, Bookmark, BookmarkCheck, Loader2, AlertCircle, Share2, Check, Copy, Zap, Lock, Crown, ArrowUpRight, X } from "lucide-react";
+import { Scale, Send, Trash2, Bookmark, BookmarkCheck, Loader2, AlertCircle, Share2, Check, Copy, Zap, Lock, Crown, ArrowUpRight, X, Paperclip, Mic, FileText, File } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { LegalMarkdown } from "@/components/legal-markdown";
@@ -9,6 +9,7 @@ interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  attachments?: string[];
 }
 
 const chatStateStore: Record<string, { messages: ChatMessage[]; shareUrl: string | null; sharedThreadId: number | null }> = {};
@@ -38,7 +39,11 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
   const [copied, setCopied] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
   const [bookmarkedIds, setBookmarkedIds] = useState<Set<string>>(new Set());
+  const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const audioInputRef = useRef<HTMLInputElement>(null);
 
   const { data: usage } = useQuery<UsageData>({ queryKey: ["/api/usage"] });
   const canUseTurbo = usage?.tier === "pro" || usage?.tier === "enterprise";
@@ -73,30 +78,106 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
     },
   });
 
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files) return;
+    const allowed = [".txt", ".pdf", ".docx"];
+    const allowedMimes = ["text/plain", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
+    const newFiles: File[] = [];
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const ext = "." + file.name.split(".").pop()?.toLowerCase();
+      if (allowed.includes(ext) || allowedMimes.includes(file.type)) {
+        newFiles.push(file);
+      }
+    }
+    setAttachedFiles(prev => [...prev, ...newFiles].slice(0, 5));
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const handleAudioSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (audioInputRef.current) audioInputRef.current.value = "";
+
+    setIsTranscribing(true);
+    setApiError(null);
+    try {
+      const formData = new FormData();
+      formData.append("audio", file);
+      const response = await fetch("/api/ai/transcribe", {
+        method: "POST",
+        credentials: "include",
+        body: formData,
+      });
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({ message: "Transcription failed" }));
+        throw new Error(err.message || "Transcription failed");
+      }
+      const data = await response.json();
+      if (data.transcription) {
+        setInput(prev => prev ? `${prev}\n\n[Transcribed Audio]: ${data.transcription}` : data.transcription);
+      }
+    } catch (err: any) {
+      setApiError(err.message || "Failed to transcribe audio");
+    } finally {
+      setIsTranscribing(false);
+    }
+  };
+
+  const removeFile = (index: number) => {
+    setAttachedFiles(prev => prev.filter((_, i) => i !== index));
+  };
+
   const handleSend = async (overrideInput?: string) => {
     const text = overrideInput || input;
-    if (!text.trim() || isLoading) return;
+    if ((!text.trim() && attachedFiles.length === 0) || isLoading) return;
     setApiError(null);
-    const userMsg: ChatMessage = { id: Date.now().toString(), role: "user", content: text };
+
+    const fileNames = attachedFiles.map(f => f.name);
+    const displayText = fileNames.length > 0
+      ? `${text}${text ? "\n" : ""}[Attached: ${fileNames.join(", ")}]`
+      : text;
+
+    const userMsg: ChatMessage = { id: Date.now().toString(), role: "user", content: displayText, attachments: fileNames.length > 0 ? fileNames : undefined };
     const updated = [...messages, userMsg];
     setMessages(updated);
     setInput("");
     setIsLoading(true);
 
+    const currentFiles = [...attachedFiles];
+    setAttachedFiles([]);
+
     const assistantId = (Date.now() + 1).toString();
 
     try {
-      const response = await fetch("/api/ai/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          messages: updated.map((m) => ({ role: m.role, content: m.content })),
-          type,
-          turbo: turboMode && canUseTurbo,
-          stream: true,
-        }),
-      });
+      let response: Response;
+
+      if (currentFiles.length > 0) {
+        const formData = new FormData();
+        formData.append("messages", JSON.stringify(updated.map((m) => ({ role: m.role, content: m.content }))));
+        formData.append("type", type);
+        formData.append("turbo", String(turboMode && canUseTurbo));
+        formData.append("stream", "true");
+        currentFiles.forEach(file => formData.append("attachments", file));
+        response = await fetch("/api/ai/chat", {
+          method: "POST",
+          credentials: "include",
+          body: formData,
+        });
+      } else {
+        response = await fetch("/api/ai/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            messages: updated.map((m) => ({ role: m.role, content: m.content })),
+            type,
+            turbo: turboMode && canUseTurbo,
+            stream: true,
+          }),
+        });
+      }
 
       if (!response.ok) {
         const errText = await response.text();
@@ -186,6 +267,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
     setShareUrl(null);
     setSharedThreadId(null);
     setShareError(null);
+    setAttachedFiles([]);
     delete chatStateStore[type];
   };
 
@@ -232,6 +314,13 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
       setCopied(true);
       setTimeout(() => setCopied(false), 3000);
     } catch {}
+  };
+
+  const getFileIcon = (name: string) => {
+    const ext = name.split(".").pop()?.toLowerCase();
+    if (ext === "pdf") return <FileText size={12} className="text-red-400" />;
+    if (ext === "txt") return <FileText size={12} className="text-blue-400" />;
+    return <File size={12} className="text-slate-400" />;
   };
 
   return (
@@ -294,7 +383,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
             <p className="text-slate-600 italic text-sm" style={{ fontFamily: "'Playfair Display', serif" }}>
               "Main hoon Al Wakeelo -- not just your lawyer, your strategy partner in justice."
             </p>
-            <p className="text-[9px] text-slate-700 uppercase tracking-widest font-black">Type your query below to begin</p>
+            <p className="text-[9px] text-slate-700 uppercase tracking-widest font-black">Type your query or attach documents below</p>
           </div>
         )}
 
@@ -316,7 +405,18 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
                     {parsed?.references && <ReferenceCards references={parsed.references} />}
                   </>
                 ) : (
-                  <p className="text-sm whitespace-pre-wrap leading-relaxed">{m.content}</p>
+                  <>
+                    <p className="text-sm whitespace-pre-wrap leading-relaxed">{m.content.replace(/\[Attached:.*?\]/, "").trim()}</p>
+                    {m.attachments && m.attachments.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-2 pt-2 border-t border-slate-950/20">
+                        {m.attachments.map((name, i) => (
+                          <span key={i} className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-950/20 rounded-lg text-[10px] font-bold">
+                            {getFileIcon(name)} {name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </>
                 )}
                 {m.role === "assistant" && (
                   <div className={`absolute top-3 right-3 transition-opacity ${bookmarkedIds.has(m.id) ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}>
@@ -418,18 +518,79 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
             </span>
           )}
         </div>
-        <div className="flex gap-3 bg-[#1e293b] border border-slate-700 p-2 rounded-[2rem] shadow-2xl">
+
+        {attachedFiles.length > 0 && (
+          <div className="flex flex-wrap gap-2 mb-2 px-3">
+            {attachedFiles.map((file, i) => (
+              <div key={i} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 border border-slate-700 rounded-xl text-[11px] text-slate-300 font-medium">
+                {getFileIcon(file.name)}
+                <span className="max-w-[120px] truncate">{file.name}</span>
+                <span className="text-[9px] text-slate-500">({(file.size / 1024).toFixed(0)}KB)</span>
+                <button onClick={() => removeFile(i)} className="ml-1 text-slate-500 hover:text-red-400 transition-colors">
+                  <X size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {isTranscribing && (
+          <div className="flex items-center gap-2 mb-2 px-3">
+            <Loader2 size={14} className="animate-spin text-amber-500" />
+            <span className="text-[10px] text-amber-400 font-black uppercase tracking-widest">Transcribing audio...</span>
+          </div>
+        )}
+
+        <div className="flex gap-2 bg-[#1e293b] border border-slate-700 p-2 rounded-[2rem] shadow-2xl items-center">
           <input
-            className="flex-1 bg-transparent border-none px-4 py-3 text-sm text-white focus:ring-0 focus:outline-none placeholder:text-slate-600"
+            type="file"
+            ref={fileInputRef}
+            onChange={handleFileSelect}
+            accept=".txt,.pdf,.docx,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            multiple
+            className="hidden"
+          />
+          <input
+            type="file"
+            ref={audioInputRef}
+            onChange={handleAudioSelect}
+            accept="audio/*,.mp3,.wav,.m4a,.webm,.ogg"
+            className="hidden"
+          />
+
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isLoading || attachedFiles.length >= 5}
+            className="p-3 text-slate-500 hover:text-amber-400 hover:bg-amber-500/10 rounded-xl transition-all disabled:opacity-30 disabled:cursor-not-allowed"
+            title="Attach document (TXT, PDF, DOCX)"
+          >
+            <Paperclip size={18} />
+          </button>
+
+          <button
+            onClick={() => audioInputRef.current?.click()}
+            disabled={isLoading || isTranscribing}
+            className={`p-3 rounded-xl transition-all ${
+              isTranscribing
+                ? "text-amber-500 bg-amber-500/10"
+                : "text-slate-500 hover:text-amber-400 hover:bg-amber-500/10"
+            } disabled:opacity-30 disabled:cursor-not-allowed`}
+            title="Transcribe audio file (MP3, WAV, M4A)"
+          >
+            <Mic size={18} />
+          </button>
+
+          <input
+            className="flex-1 bg-transparent border-none px-3 py-3 text-sm text-white focus:ring-0 focus:outline-none placeholder:text-slate-600"
             placeholder="Consult Al Wakeelo..."
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleSend()}
+            onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleSend()}
             data-testid="input-chat"
           />
           <button
             onClick={() => handleSend()}
-            disabled={isLoading}
+            disabled={isLoading || isTranscribing}
             data-testid="button-send"
             className="p-4 bg-amber-500 text-slate-950 rounded-xl hover:bg-amber-400 shadow-xl shadow-amber-500/20 transition-all active:scale-95 disabled:opacity-50"
           >

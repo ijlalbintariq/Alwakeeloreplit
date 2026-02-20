@@ -789,14 +789,84 @@ export async function registerRoutes(
     }
   });
 
-  app.post(api.ai.chat.path, async (req, res) => {
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
+
+  app.post("/api/ai/transcribe", upload.single("audio"), async (req, res) => {
+    const userId = getUserId(req);
+    if (!userId) return res.sendStatus(401);
+    try {
+      const file = req.file;
+      if (!file) return res.status(400).json({ message: "No audio file provided" });
+
+      const allowedAudio = ["audio/mpeg", "audio/wav", "audio/mp4", "audio/x-m4a", "audio/webm", "audio/ogg", "audio/mp3"];
+      if (!allowedAudio.some(t => file.mimetype.startsWith("audio/") || allowedAudio.includes(file.mimetype))) {
+        return res.status(400).json({ message: "Unsupported audio format. Use MP3, WAV, M4A, or WebM." });
+      }
+
+      const base64Audio = file.buffer.toString("base64");
+      const result = await getAI().models.generateContent({
+        model: "gemini-2.0-flash",
+        contents: [{
+          role: "user",
+          parts: [
+            { inlineData: { mimeType: file.mimetype, data: base64Audio } },
+            { text: "Transcribe this audio accurately. Return ONLY the transcription text, nothing else. If the audio is in Urdu or another language, transcribe it in that language." }
+          ]
+        }],
+      });
+
+      const transcription = result.text || "";
+      if (!transcription.trim()) {
+        return res.status(400).json({ message: "Could not transcribe audio. The audio may be too short or unclear." });
+      }
+
+      res.json({ transcription: transcription.trim() });
+    } catch (err) {
+      console.error("Error transcribing audio:", err);
+      res.status(500).json({ message: "Failed to transcribe audio" });
+    }
+  });
+
+  app.post(api.ai.chat.path, upload.array("attachments", 5), async (req, res) => {
     const userId = getUserId(req);
     if (!userId) return res.sendStatus(401);
     try {
       const allowed = await checkUsageLimit(userId, "chat", res);
       if (!allowed) return;
 
-      const { messages: userMessages, type, turbo, stream: useStream } = req.body as { messages: Array<{ role: string; content: string }>; type: string; turbo?: boolean; stream?: boolean };
+      let body = req.body;
+      if (typeof body.messages === "string") {
+        body = { ...body, messages: JSON.parse(body.messages) };
+      }
+      const { messages: userMessages, type } = body as { messages: Array<{ role: string; content: string }>; type: string };
+      const turbo = body.turbo === true || body.turbo === "true";
+      const useStream = body.stream === true || body.stream === "true";
+
+      const files = req.files as Express.Multer.File[] | undefined;
+      let attachmentContext = "";
+      const allowedMimes = ["text/plain", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
+      if (files && files.length > 0) {
+        const invalidFiles = files.filter(f => !allowedMimes.includes(f.mimetype));
+        if (invalidFiles.length > 0) {
+          return res.status(400).json({ message: `Unsupported file type. Only TXT, PDF, and DOCX files are allowed. Rejected: ${invalidFiles.map(f => f.originalname).join(", ")}` });
+        }
+        for (const file of files) {
+          try {
+            if (file.mimetype === "text/plain") {
+              attachmentContext += `\n\n--- Attached File: ${file.originalname} ---\n${file.buffer.toString("utf-8")}\n--- End of File ---`;
+            } else if (file.mimetype === "application/pdf") {
+              const { text } = await extractText(new Uint8Array(file.buffer));
+              attachmentContext += `\n\n--- Attached PDF: ${file.originalname} ---\n${text}\n--- End of PDF ---`;
+            } else if (file.mimetype === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
+              const result = await mammoth.extractRawText({ buffer: file.buffer });
+              attachmentContext += `\n\n--- Attached Document: ${file.originalname} ---\n${result.value}\n--- End of Document ---`;
+            }
+          } catch (fileErr) {
+            console.error(`Error extracting text from ${file.originalname}:`, fileErr);
+            attachmentContext += `\n\n--- Attached File: ${file.originalname} ---\n[Could not extract text from this file]\n--- End of File ---`;
+          }
+        }
+      }
 
       const userTier = await storage.getUserTier(userId);
       const canUseTurbo = turbo && (userTier === "pro" || userTier === "enterprise");
@@ -820,6 +890,9 @@ export async function registerRoutes(
 
       const lastUserMessage = userMessages.filter(m => m.role === "user").pop();
       const knowledgeContext = lastUserMessage ? await gatherKnowledgeContext(lastUserMessage.content, userId) : "";
+      if (attachmentContext) {
+        systemPrompt += `\n\nATTACHED DOCUMENTS FROM USER:\nThe user has attached the following documents for your reference. Analyze them carefully and use them to inform your response.${attachmentContext}`;
+      }
       let usedModel = canUseTurbo ? "gemini-3-pro-preview" : "gemini-3-flash-preview";
       const featureKey = (type === "draft" || type === "contract-drafting") ? type : "chat";
       const tokenLimit = TOKEN_LIMITS[featureKey as keyof typeof TOKEN_LIMITS] || TOKEN_LIMITS.chat;
@@ -1320,7 +1393,6 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
   });
 
   // ====== ADMIN ROUTES ======
-  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 200 * 1024 * 1024 } });
 
   function stripNullBytes(text: string): string {
     return text.replace(/\x00/g, "");
