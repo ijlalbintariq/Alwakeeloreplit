@@ -106,6 +106,20 @@ export const statuteDocuments = pgTable("statute_documents", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+export const savedJudgments = pgTable("saved_judgments", {
+  id: serial("id").primaryKey(),
+  userId: varchar("user_id").references(() => users.id).notNull(),
+  citation: text("citation").notNull(),
+  court: text("court").notNull(),
+  title: text("title").notNull(),
+  summary: text("summary").notNull(),
+  keywords: text("keywords").array(),
+  uri: text("uri"),
+  source: text("source"),
+  aiAnalysis: text("ai_analysis"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 export const adminKnowledge = pgTable("admin_knowledge", {
   id: serial("id").primaryKey(),
   title: text("title").notNull(),
@@ -128,6 +142,7 @@ export const insertQueryCacheSchema = createInsertSchema(queryCache).omit({ id: 
 export const insertUsageTrackingSchema = createInsertSchema(usageTracking).omit({ id: true, createdAt: true });
 export const insertGithubKnowledgeSchema = createInsertSchema(githubKnowledge).omit({ id: true, syncedAt: true });
 export const insertStatuteDocumentSchema = createInsertSchema(statuteDocuments).omit({ id: true, createdAt: true });
+export const insertSavedJudgmentSchema = createInsertSchema(savedJudgments).omit({ id: true, createdAt: true });
 export const insertAdminKnowledgeSchema = createInsertSchema(adminKnowledge).omit({ id: true, createdAt: true });
 
 // Types
@@ -153,6 +168,8 @@ export type GithubKnowledge = typeof githubKnowledge.$inferSelect;
 export type InsertGithubKnowledge = z.infer<typeof insertGithubKnowledgeSchema>;
 export type StatuteDocument = typeof statuteDocuments.$inferSelect;
 export type InsertStatuteDocument = z.infer<typeof insertStatuteDocumentSchema>;
+export type SavedJudgment = typeof savedJudgments.$inferSelect;
+export type InsertSavedJudgment = z.infer<typeof insertSavedJudgmentSchema>;
 export type AdminKnowledge = typeof adminKnowledge.$inferSelect;
 export type InsertAdminKnowledge = z.infer<typeof insertAdminKnowledgeSchema>;
 

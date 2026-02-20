@@ -1999,6 +1999,114 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
 
   syncGithubKnowledge().catch(err => console.error("[GitHub Sync] Background sync failed:", err));
 
+  app.get("/api/saved-judgments", async (req, res) => {
+    const userId = getUserId(req);
+    if (!userId) return res.sendStatus(401);
+    try {
+      const saved = await storage.getSavedJudgments(userId);
+      res.json(saved);
+    } catch (err) {
+      console.error("Error fetching saved judgments:", err);
+      res.status(500).json({ message: "Failed to fetch saved judgments" });
+    }
+  });
+
+  app.post("/api/saved-judgments", async (req, res) => {
+    const userId = getUserId(req);
+    if (!userId) return res.sendStatus(401);
+    try {
+      const { citation, court, title, summary, keywords, uri, source, aiAnalysis } = req.body;
+      if (!citation || !title || !summary) {
+        return res.status(400).json({ message: "Citation, title, and summary are required" });
+      }
+      const existing = await storage.getSavedJudgments(userId);
+      const alreadySaved = existing.find(j => j.citation === citation && j.title === title);
+      if (alreadySaved) {
+        return res.status(200).json(alreadySaved);
+      }
+      const saved = await storage.saveJudgment({
+        userId,
+        citation,
+        court: court || "",
+        title,
+        summary,
+        keywords: keywords || null,
+        uri: uri || null,
+        source: source || null,
+        aiAnalysis: aiAnalysis || null,
+      });
+      res.status(201).json(saved);
+    } catch (err) {
+      console.error("Error saving judgment:", err);
+      res.status(500).json({ message: "Failed to save judgment" });
+    }
+  });
+
+  app.delete("/api/saved-judgments/:id", async (req, res) => {
+    const userId = getUserId(req);
+    if (!userId) return res.sendStatus(401);
+    try {
+      await storage.deleteSavedJudgment(Number(req.params.id), userId);
+      res.sendStatus(204);
+    } catch (err) {
+      console.error("Error deleting saved judgment:", err);
+      res.status(500).json({ message: "Failed to delete saved judgment" });
+    }
+  });
+
+  app.get("/api/statute-lookup", async (req, res) => {
+    const userId = getUserId(req);
+    if (!userId) return res.sendStatus(401);
+    try {
+      const name = (req.query.name as string) || "";
+      const section = (req.query.section as string) || "";
+      const searchTerm = `${name} ${section}`.trim();
+      if (!searchTerm) return res.json({ found: false });
+
+      const statuteResults = await storage.searchStatutes(searchTerm, 5);
+      if (statuteResults.length > 0) {
+        return res.json({
+          found: true,
+          statutes: statuteResults.map(s => ({
+            shortTitle: s.shortTitle,
+            section: s.section,
+            description: s.description,
+            punishment: s.punishment,
+          })),
+        });
+      }
+
+      const docResults = await storage.searchStatuteDocuments(searchTerm, 3);
+      if (docResults.length > 0) {
+        return res.json({
+          found: true,
+          documents: docResults.map(d => ({
+            id: d.id,
+            title: d.title,
+            content: d.content.substring(0, 5000),
+            category: d.category,
+          })),
+        });
+      }
+
+      const ghResults = await storage.searchGithubKnowledge(searchTerm, 2);
+      if (ghResults.length > 0) {
+        return res.json({
+          found: true,
+          knowledgeVault: ghResults.map(g => ({
+            title: g.title,
+            content: g.content.substring(0, 5000),
+          })),
+        });
+      }
+
+      res.json({ found: false });
+    } catch (err) {
+      console.error("Error in statute lookup:", err);
+      res.status(500).json({ message: "Failed to look up statute" });
+    }
+  });
+
   app.post("/api/ai/document-chat", async (req, res) => {
     const userId = getUserId(req);
     if (!userId) return res.sendStatus(401);

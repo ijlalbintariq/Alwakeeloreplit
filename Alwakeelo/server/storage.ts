@@ -1,6 +1,6 @@
 import { db } from "./db";
 import {
-  threads, messages, documents, bookmarks, searchHistory, statutes, caseLaw, githubKnowledge, queryCache, usageTracking, adminKnowledge, statuteDocuments,
+  threads, messages, documents, bookmarks, searchHistory, statutes, caseLaw, githubKnowledge, queryCache, usageTracking, adminKnowledge, statuteDocuments, savedJudgments,
   type Thread, type InsertThread,
   type Message, type InsertMessage,
   type Document, type InsertDocument,
@@ -12,7 +12,8 @@ import {
   type QueryCache, type InsertQueryCache,
   type UsageTracking,
   type AdminKnowledge, type InsertAdminKnowledge,
-  type StatuteDocument, type InsertStatuteDocument
+  type StatuteDocument, type InsertStatuteDocument,
+  type SavedJudgment, type InsertSavedJudgment
 } from "@shared/schema";
 import { users, type User } from "@shared/models/auth";
 import { eq, desc, or, ilike, sql, and, lt, gte, count } from "drizzle-orm";
@@ -81,6 +82,10 @@ export interface IStorage {
   getAllAdminKnowledge(): Promise<AdminKnowledge[]>;
   deleteAdminKnowledge(id: number): Promise<void>;
   searchAdminKnowledge(query: string, limit?: number): Promise<AdminKnowledge[]>;
+
+  getSavedJudgments(userId: string): Promise<SavedJudgment[]>;
+  saveJudgment(entry: InsertSavedJudgment): Promise<SavedJudgment>;
+  deleteSavedJudgment(id: number, userId: string): Promise<void>;
 
   addStatuteDocument(entry: InsertStatuteDocument): Promise<StatuteDocument>;
   getAllStatuteDocuments(): Promise<StatuteDocument[]>;
@@ -505,6 +510,22 @@ export class DatabaseStorage implements IStorage {
       .from(adminKnowledge)
       .where(or(...conditions))
       .limit(limit);
+  }
+
+  async getSavedJudgments(userId: string): Promise<SavedJudgment[]> {
+    return await db.select()
+      .from(savedJudgments)
+      .where(eq(savedJudgments.userId, userId))
+      .orderBy(desc(savedJudgments.createdAt));
+  }
+
+  async saveJudgment(entry: InsertSavedJudgment): Promise<SavedJudgment> {
+    const [saved] = await db.insert(savedJudgments).values(entry).returning();
+    return saved;
+  }
+
+  async deleteSavedJudgment(id: number, userId: string): Promise<void> {
+    await db.delete(savedJudgments).where(and(eq(savedJudgments.id, id), eq(savedJudgments.userId, userId)));
   }
 
   async addStatuteDocument(entry: InsertStatuteDocument): Promise<StatuteDocument> {

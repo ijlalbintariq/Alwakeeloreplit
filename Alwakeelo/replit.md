@@ -49,6 +49,7 @@ The project uses a three-directory monorepo pattern:
   - `documents` — Uploaded legal documents with optional AI summaries
   - `github_knowledge` — Synced legal documents from GitHub repository (auto-populated on startup)
   - `admin_knowledge` — Admin-uploaded legal documents for AI knowledge (title, filename, content, category, uploadedBy)
+  - `saved_judgments` — User-saved judgments (userId, citation, court, title, summary, keywords, uri, source, aiAnalysis). Prevents duplicates via server-side check
   - `query_cache` — Cached AI responses with 7-day TTL (endpoint, queryHash, response, hitCount)
   - `usage_tracking` — Per-user AI query usage tracking (userId, feature, inputTokens, outputTokens, estimatedCost, createdAt)
   - `conversations` / `messages` (in `shared/models/chat.ts`) — Alternate chat model used by Replit integrations
