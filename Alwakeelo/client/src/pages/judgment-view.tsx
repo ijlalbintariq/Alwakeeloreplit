@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
-import { ArrowLeft, Send, Loader2, MessageSquare, Gavel, Sparkles, ShieldCheck, ShieldAlert, FileText, BookOpen, ChevronDown, ChevronUp } from "lucide-react";
+import { ArrowLeft, Send, Loader2, MessageSquare, Gavel, Sparkles, ShieldCheck, ShieldAlert, FileText, BookOpen, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { LegalMarkdown } from "@/components/legal-markdown";
 import { Button } from "@/components/ui/button";
@@ -47,6 +47,7 @@ export default function JudgmentViewPage() {
   const judgment = getJudgmentFromStorage();
   const [summaryData, setSummaryData] = useState<JudgmentSummaryData | null>(null);
   const [isLoadingSummary, setIsLoadingSummary] = useState(false);
+  const [summaryError, setSummaryError] = useState(false);
   const [showFullText, setShowFullText] = useState(false);
   const [chatMessages, setChatMessages] = useState<AiMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
@@ -70,6 +71,7 @@ export default function JudgmentViewPage() {
   async function loadSummary() {
     if (!judgment) return;
     setIsLoadingSummary(true);
+    setSummaryError(false);
     try {
       const res = await apiRequest("POST", "/api/ai/judgment-summary", {
         citation: judgment.citation,
@@ -80,19 +82,16 @@ export default function JudgmentViewPage() {
       const data = await res.json();
       setSummaryData(data);
     } catch {
-      setSummaryData({
-        summary: judgment.summary || "Could not load detailed analysis. The original summary is shown above.",
-        fullText: null,
-        source: null,
-        verified: false,
-      });
+      setSummaryError(true);
+      setSummaryData(null);
     }
     setIsLoadingSummary(false);
   }
 
-  async function handleChatSend() {
-    if (!chatInput.trim() || !judgment || isChatLoading) return;
-    const userMsg = chatInput.trim();
+  async function handleChatSend(overrideText?: string) {
+    const text = overrideText || chatInput;
+    if (!text.trim() || !judgment || isChatLoading) return;
+    const userMsg = text.trim();
     setChatInput("");
     setChatMessages(prev => [...prev, { role: "user", content: userMsg }]);
     setIsChatLoading(true);
@@ -202,6 +201,23 @@ export default function JudgmentViewPage() {
               </div>
             )}
 
+            {summaryError && !isLoadingSummary && (
+              <div className="flex flex-col items-center justify-center py-12 gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center">
+                  <ShieldAlert size={24} className="text-red-400" />
+                </div>
+                <p className="text-sm text-slate-400 text-center max-w-md">
+                  AI analysis could not be loaded. This may be due to rate limits or a temporary issue.
+                </p>
+                <button
+                  onClick={loadSummary}
+                  className="inline-flex items-center gap-2 bg-amber-500/10 text-amber-500 border border-amber-500/20 text-[10px] font-black uppercase tracking-widest py-3 px-5 rounded-xl hover:bg-amber-500/20 transition-all"
+                >
+                  <RefreshCw size={14} /> Retry Analysis
+                </button>
+              </div>
+            )}
+
             {summaryData && !isLoadingSummary && (
               <div className="space-y-8">
                 <div className="flex flex-wrap items-center gap-3">
@@ -288,8 +304,9 @@ export default function JudgmentViewPage() {
                   ].map((suggestion, i) => (
                     <button
                       key={i}
-                      onClick={() => { setChatInput(suggestion); }}
-                      className="w-full text-left px-4 py-3 bg-[#1e293b] border border-slate-800 rounded-xl text-xs text-slate-400 hover:text-white hover:border-amber-500/30 transition-all"
+                      onClick={() => handleChatSend(suggestion)}
+                      disabled={isChatLoading}
+                      className="w-full text-left px-4 py-3 bg-[#1e293b] border border-slate-800 rounded-xl text-xs text-slate-400 hover:text-white hover:border-amber-500/30 transition-all disabled:opacity-50"
                     >
                       {suggestion}
                     </button>
@@ -339,7 +356,7 @@ export default function JudgmentViewPage() {
               />
               <Button
                 size="icon"
-                onClick={handleChatSend}
+                onClick={() => handleChatSend()}
                 disabled={!chatInput.trim() || isChatLoading}
                 className="bg-amber-500 text-slate-950 rounded-xl h-10 w-10"
               >

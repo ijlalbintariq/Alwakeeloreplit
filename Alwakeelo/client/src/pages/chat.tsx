@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { Scale, Send, Trash2, Bookmark, Loader2, AlertCircle, Share2, Check, Copy, Zap, Lock, Crown, ArrowUpRight, X } from "lucide-react";
+import { Scale, Send, Trash2, Bookmark, BookmarkCheck, Loader2, AlertCircle, Share2, Check, Copy, Zap, Lock, Crown, ArrowUpRight, X } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { LegalMarkdown } from "@/components/legal-markdown";
@@ -37,6 +37,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
   const [isSharing, setIsSharing] = useState(false);
   const [copied, setCopied] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
+  const [bookmarkedIds, setBookmarkedIds] = useState<Set<string>>(new Set());
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const { data: usage } = useQuery<UsageData>({ queryKey: ["/api/usage"] });
@@ -64,8 +65,10 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
         type: type === "al-wakeelo" ? "al-wakeelo" : type === "contract-drafting" ? "contract" : "draft",
         category: title || type,
       });
+      return msg.id;
     },
-    onSuccess: () => {
+    onSuccess: (msgId: string) => {
+      setBookmarkedIds(prev => new Set(prev).add(msgId));
       queryClient.invalidateQueries({ queryKey: ["/api/bookmarks"] });
     },
   });
@@ -316,14 +319,18 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
                   <p className="text-sm whitespace-pre-wrap leading-relaxed">{m.content}</p>
                 )}
                 {m.role === "assistant" && (
-                  <div className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className={`absolute top-3 right-3 transition-opacity ${bookmarkedIds.has(m.id) ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}>
                     <button
-                      onClick={() => bookmarkMutation.mutate(m)}
-                      className="p-2 rounded-xl border border-slate-700 text-slate-400 hover:text-amber-500 transition-colors"
+                      onClick={() => !bookmarkedIds.has(m.id) && bookmarkMutation.mutate(m)}
+                      className={`p-2 rounded-xl border transition-colors ${
+                        bookmarkedIds.has(m.id)
+                          ? "border-amber-500/50 text-amber-500 bg-amber-500/10"
+                          : "border-slate-700 text-slate-400 hover:text-amber-500"
+                      }`}
                       data-testid="button-bookmark"
-                      title="Save to Bookmarks"
+                      title={bookmarkedIds.has(m.id) ? "Bookmarked" : "Save to Bookmarks"}
                     >
-                      <Bookmark size={14} />
+                      {bookmarkedIds.has(m.id) ? <BookmarkCheck size={14} /> : <Bookmark size={14} />}
                     </button>
                   </div>
                 )}

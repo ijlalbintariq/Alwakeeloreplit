@@ -264,15 +264,20 @@ const KNOWLEDGE_SOURCES_PER_TIER = 2;
 const KNOWLEDGE_STATUTES_LIMIT = 3;
 const KNOWLEDGE_CASELAW_LIMIT = 3;
 
-async function gatherKnowledgeContext(query: string): Promise<string> {
+async function gatherKnowledgeContext(query: string, userId?: string): Promise<string> {
   const contextParts: string[] = [];
 
-  const [statutesResult, caseLawResult, githubResult, adminResult] = await Promise.allSettled([
+  const promises: Promise<any>[] = [
     storage.searchStatutes(query, KNOWLEDGE_STATUTES_LIMIT),
     storage.searchCaseLaw(query, KNOWLEDGE_CASELAW_LIMIT),
     storage.searchGithubKnowledge(query, KNOWLEDGE_SOURCES_PER_TIER),
     storage.searchAdminKnowledge(query, KNOWLEDGE_SOURCES_PER_TIER),
-  ]);
+  ];
+  if (userId) {
+    promises.push(storage.getDocuments(userId));
+  }
+
+  const [statutesResult, caseLawResult, githubResult, adminResult, userDocsResult] = await Promise.allSettled(promises);
 
   if (statutesResult.status === "fulfilled" && statutesResult.value.length > 0) {
     contextParts.push("=== INTERNAL KNOWLEDGE VAULT: STATUTES ===");
@@ -301,6 +306,24 @@ async function gatherKnowledgeContext(query: string): Promise<string> {
     for (const doc of adminResult.value) {
       const excerpt = doc.content.length > KNOWLEDGE_EXCERPT_LIMIT ? doc.content.substring(0, KNOWLEDGE_EXCERPT_LIMIT) + "..." : doc.content;
       contextParts.push(`--- ${doc.title} ---\n${excerpt}`);
+    }
+  }
+
+  if (userDocsResult && userDocsResult.status === "fulfilled" && userDocsResult.value.length > 0) {
+    const queryLower = query.toLowerCase();
+    const relevant = userDocsResult.value
+      .filter((d: any) => d.content && (
+        d.title?.toLowerCase().includes(queryLower) ||
+        d.content.toLowerCase().includes(queryLower) ||
+        queryLower.split(/\s+/).some((w: string) => w.length > 3 && (d.title?.toLowerCase().includes(w) || d.content.toLowerCase().includes(w)))
+      ))
+      .slice(0, 2);
+    if (relevant.length > 0) {
+      contextParts.push("=== USER'S CASE DOCUMENTS ===");
+      for (const doc of relevant) {
+        const excerpt = doc.content.length > KNOWLEDGE_EXCERPT_LIMIT ? doc.content.substring(0, KNOWLEDGE_EXCERPT_LIMIT) + "..." : doc.content;
+        contextParts.push(`--- ${doc.title} ---\n${excerpt}`);
+      }
     }
   }
 
@@ -385,7 +408,7 @@ export async function registerRoutes(
         content: firstMessage,
       });
 
-      const knowledgeContext = await gatherKnowledgeContext(firstMessage);
+      const knowledgeContext = await gatherKnowledgeContext(firstMessage, userId);
       const model = "gemini-3-flash-preview";
       const systemPromptFull = getLegalSystemPrompt() + knowledgeContext;
 
@@ -558,7 +581,7 @@ export async function registerRoutes(
         parts: [{ text: m.content }],
       }));
 
-      const knowledgeContext = await gatherKnowledgeContext(message);
+      const knowledgeContext = await gatherKnowledgeContext(message, userId);
       const model = "gemini-3-flash-preview";
       const systemPromptFull = getLegalSystemPrompt() + knowledgeContext;
 
@@ -796,7 +819,7 @@ export async function registerRoutes(
         }));
 
       const lastUserMessage = userMessages.filter(m => m.role === "user").pop();
-      const knowledgeContext = lastUserMessage ? await gatherKnowledgeContext(lastUserMessage.content) : "";
+      const knowledgeContext = lastUserMessage ? await gatherKnowledgeContext(lastUserMessage.content, userId) : "";
       let usedModel = canUseTurbo ? "gemini-3-pro-preview" : "gemini-3-flash-preview";
       const featureKey = (type === "draft" || type === "contract-drafting") ? type : "chat";
       const tokenLimit = TOKEN_LIMITS[featureKey as keyof typeof TOKEN_LIMITS] || TOKEN_LIMITS.chat;

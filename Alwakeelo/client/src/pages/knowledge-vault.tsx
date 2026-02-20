@@ -104,7 +104,7 @@ export default function KnowledgeVaultPage() {
           <h2 className="text-4xl md:text-5xl font-bold text-white italic tracking-tight" style={{ fontFamily: "'Playfair Display', serif" }}>
             Knowledge Vault
           </h2>
-          <p className="text-slate-500 mt-2 font-medium">Manage the global intelligence registry for Al Wakeelo Counsel Engine.</p>
+          <p className="text-slate-500 mt-2 font-medium">Manage the Intelligence Registry of Your Own Al Wakeelo Counsel Engine.</p>
         </div>
         <button
           onClick={() => setIsAdding(!isAdding)}
