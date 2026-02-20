@@ -26,6 +26,8 @@ import UserPanelPage from "@/pages/user-panel";
 import ForgotPasswordPage from "@/pages/forgot-password";
 import ResetPasswordPage from "@/pages/reset-password";
 import SharedConversationPage from "@/pages/shared-conversation";
+import PrivacyPolicyPage from "@/pages/privacy";
+import TermsOfServicePage from "@/pages/terms";
 import NotFound from "@/pages/not-found";
 import { AppShell } from "@/components/app-shell";
 
@@ -73,6 +75,14 @@ function Router({ onReady }: { onReady?: () => void }) {
 
   if (location.startsWith("/share/")) {
     return <SharedConversationPage />;
+  }
+
+  if (location === "/privacy") {
+    return <PrivacyPolicyPage />;
+  }
+
+  if (location === "/terms") {
+    return <TermsOfServicePage />;
   }
 
   if (!user) {
