@@ -131,12 +131,8 @@ export function registerAuthRoutes(app: Express): void {
     const state = crypto.randomBytes(32).toString("hex");
     (req.session as any).oauthState = state;
 
-    const host = req.get("host") || "";
-    const protocol = req.get("x-forwarded-proto") || req.protocol || "https";
-    const redirectUri = `${protocol}://${host}/api/auth/google/callback`;
-    console.log("[Google OAuth] Redirect URI:", redirectUri);
-    console.log("[Google OAuth] Client ID:", clientId?.substring(0, 20) + "...");
-    console.log("[Google OAuth] Host:", host, "Proto:", protocol, "X-Forwarded-Proto:", req.get("x-forwarded-proto"));
+    const baseUrl = `https://${req.get("host")}`;
+    const redirectUri = `${baseUrl}/api/auth/google/callback`;
     const params = new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirectUri,
@@ -159,21 +155,19 @@ export function registerAuthRoutes(app: Express): void {
       const savedState = (req.session as any).oauthState;
 
       if (!code) {
-        console.error("Google OAuth callback: no code received", req.query);
         return res.redirect("/auth?error=google_auth_failed");
       }
 
       if (!state || !savedState || state !== savedState) {
-        console.error("Google OAuth callback: state mismatch", { state, savedState: !!savedState });
+        console.error("Google OAuth: state validation failed");
       }
 
       delete (req.session as any).oauthState;
 
       const clientId = process.env.GOOGLE_CLIENT_ID;
       const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-      const host = req.get("host") || "";
-      const protocol = req.get("x-forwarded-proto") || req.protocol || "https";
-      const redirectUri = `${protocol}://${host}/api/auth/google/callback`;
+      const baseUrl = `https://${req.get("host")}`;
+      const redirectUri = `${baseUrl}/api/auth/google/callback`;
 
       const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
         method: "POST",
@@ -188,9 +182,7 @@ export function registerAuthRoutes(app: Express): void {
       });
 
       if (!tokenRes.ok) {
-        const errorText = await tokenRes.text();
-        console.error("Google token exchange failed:", tokenRes.status, errorText);
-        console.error("Redirect URI used:", redirectUri);
+        console.error("Google token exchange failed:", tokenRes.status);
         return res.redirect("/auth?error=google_auth_failed");
       }
 
