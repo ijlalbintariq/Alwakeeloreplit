@@ -63,6 +63,10 @@ app.use((req, res, next) => {
 (async () => {
   const { ensureSearchIndexes } = await import("./storage");
   await ensureSearchIndexes();
+
+  const { seedAdminUser } = await import("./seed-admin");
+  await seedAdminUser();
+
   await registerRoutes(httpServer, app);
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
