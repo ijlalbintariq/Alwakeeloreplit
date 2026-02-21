@@ -51,7 +51,7 @@ export default function LandingPage() {
         <div className="max-w-5xl mx-auto text-center relative z-10">
           <div className="inline-flex items-center gap-2 px-4 py-2 bg-amber-500/10 border border-amber-500/20 rounded-full mb-8">
             <span className="w-2 h-2 bg-amber-500 rounded-full animate-pulse" />
-            <span className="text-[11px] text-amber-400 font-bold uppercase tracking-widest">AI-Powered Legal Intelligence</span>
+            <span className="text-[11px] text-amber-400 font-bold uppercase tracking-widest">Pakistan's First Open-Source AI Legal Assistant</span>
           </div>
 
           <h1 className="text-5xl md:text-7xl font-bold leading-tight mb-6" style={{ fontFamily: "'Playfair Display', serif" }}>
@@ -62,7 +62,7 @@ export default function LandingPage() {
           </h1>
 
           <p className="text-lg md:text-xl text-slate-400 max-w-2xl mx-auto mb-10 leading-relaxed">
-            Al Wakeelo is Pakistan's premier AI legal assistant. Search judgments, analyze statutes,
+            Al Wakeelo is Pakistan's first open-source AI legal assistant. Search judgments, analyze statutes,
             draft contracts, and get expert legal guidance — all powered by advanced AI trained on Pakistani law.
           </p>
 
