@@ -67,7 +67,7 @@ export default function TermsOfServicePage() {
             <h2 className="text-xl font-bold text-amber-500 mb-3">5. Subscription Plans and Usage Limits</h2>
             <p className="text-slate-300 leading-relaxed mb-3">The Service offers multiple subscription tiers:</p>
             <ul className="list-disc list-inside text-slate-300 space-y-1 ml-4">
-              <li><strong className="text-white">Free:</strong> 50 AI queries per month with basic features</li>
+              <li><strong className="text-white">Free:</strong> 10 AI queries per month with basic features</li>
               <li><strong className="text-white">Pro:</strong> 500 AI queries per month with advanced features including Turbo AI mode</li>
               <li><strong className="text-white">Enterprise:</strong> 2,000 AI queries per month with all features and priority support</li>
             </ul>

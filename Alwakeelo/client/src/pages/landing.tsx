@@ -142,7 +142,7 @@ export default function LandingPage() {
               <h3 className="text-3xl font-bold text-white mb-1">Free</h3>
               <p className="text-sm text-slate-500 mb-6">Perfect for exploring</p>
               <ul className="space-y-3 mb-8">
-                {["50 AI queries/month", "Basic judgment search", "Statute lookup", "Legal drafting", "File attachments"].map((f, i) => (
+                {["10 AI queries/month", "Basic judgment search", "Statute lookup", "Legal drafting", "File attachments"].map((f, i) => (
                   <li key={i} className="flex items-center gap-2 text-sm text-slate-300">
                     <ChevronRight size={14} className="text-amber-500 flex-shrink-0" /> {f}
                   </li>
