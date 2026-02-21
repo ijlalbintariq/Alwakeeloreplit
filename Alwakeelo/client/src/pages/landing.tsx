@@ -1,5 +1,6 @@
-import { Scale, ArrowRight, Search, FileText, MessageSquare, BookOpen, Shield, Zap, Crown, Users, Mic, Paperclip, Globe, ChevronRight } from "lucide-react";
+import { Scale, ArrowRight, Search, FileText, MessageSquare, BookOpen, Shield, Zap, Crown, Users, Mic, Paperclip, Globe, ChevronRight, LayoutDashboard } from "lucide-react";
 import { useLocation } from "wouter";
+import { useAuth } from "@/hooks/use-auth";
 
 function FeatureCard({ icon: Icon, title, desc, bgClass, iconClass }: { icon: any; title: string; desc: string; bgClass: string; iconClass: string }) {
   return (
@@ -15,6 +16,9 @@ function FeatureCard({ icon: Icon, title, desc, bgClass, iconClass }: { icon: an
 
 export default function LandingPage() {
   const [, navigate] = useLocation();
+  const { user } = useAuth();
+
+  const ctaTarget = user ? "/dashboard" : "/auth";
 
   return (
     <div className="min-h-screen bg-[#0f172a] text-white overflow-x-hidden">
@@ -32,10 +36,10 @@ export default function LandingPage() {
             <a href="#about" className="text-sm text-slate-400 hover:text-white transition-colors">About</a>
           </div>
           <button
-            onClick={() => navigate("/auth")}
-            className="px-6 py-2.5 bg-amber-500 text-slate-950 rounded-xl text-sm font-bold hover:bg-amber-400 transition-all shadow-lg shadow-amber-500/20"
+            onClick={() => navigate(ctaTarget)}
+            className="px-6 py-2.5 bg-amber-500 text-slate-950 rounded-xl text-sm font-bold hover:bg-amber-400 transition-all shadow-lg shadow-amber-500/20 flex items-center gap-2"
           >
-            Get Started
+            {user ? <><LayoutDashboard size={16} /> Dashboard</> : "Get Started"}
           </button>
         </div>
       </nav>
@@ -64,10 +68,10 @@ export default function LandingPage() {
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
             <button
-              onClick={() => navigate("/auth")}
+              onClick={() => navigate(ctaTarget)}
               className="w-full sm:w-auto px-8 py-4 bg-amber-500 text-slate-950 rounded-2xl text-sm font-black uppercase tracking-widest hover:bg-amber-400 transition-all flex items-center justify-center gap-2 shadow-xl shadow-amber-500/20"
             >
-              Enter the Chambers <ArrowRight size={16} />
+              {user ? "Go to Dashboard" : "Enter the Chambers"} <ArrowRight size={16} />
             </button>
             <a
               href="#features"
@@ -145,7 +149,7 @@ export default function LandingPage() {
                 ))}
               </ul>
               <button
-                onClick={() => navigate("/auth")}
+                onClick={() => navigate(ctaTarget)}
                 className="w-full py-3.5 border border-slate-700 text-slate-300 rounded-xl text-sm font-bold hover:border-amber-500 hover:text-amber-500 transition-all"
               >
                 Get Started Free
@@ -167,7 +171,7 @@ export default function LandingPage() {
                 ))}
               </ul>
               <button
-                onClick={() => navigate("/auth")}
+                onClick={() => navigate(ctaTarget)}
                 className="w-full py-3.5 bg-amber-500 text-slate-950 rounded-xl text-sm font-black uppercase tracking-widest hover:bg-amber-400 transition-all shadow-lg shadow-amber-500/20"
               >
                 Upgrade to Pro
@@ -186,7 +190,7 @@ export default function LandingPage() {
                 ))}
               </ul>
               <button
-                onClick={() => navigate("/auth")}
+                onClick={() => navigate(ctaTarget)}
                 className="w-full py-3.5 border border-slate-700 text-slate-300 rounded-xl text-sm font-bold hover:border-amber-500 hover:text-amber-500 transition-all"
               >
                 Contact Us
@@ -232,10 +236,10 @@ export default function LandingPage() {
             Join hundreds of Pakistani legal professionals already using Al Wakeelo.
           </p>
           <button
-            onClick={() => navigate("/auth")}
+            onClick={() => navigate(ctaTarget)}
             className="px-10 py-4 bg-amber-500 text-slate-950 rounded-2xl text-sm font-black uppercase tracking-widest hover:bg-amber-400 transition-all flex items-center gap-2 mx-auto shadow-xl shadow-amber-500/20"
           >
-            Start Using Al Wakeelo <ArrowRight size={16} />
+            {user ? "Go to Dashboard" : "Start Using Al Wakeelo"} <ArrowRight size={16} />
           </button>
         </div>
       </section>

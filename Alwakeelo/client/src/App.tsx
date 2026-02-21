@@ -54,7 +54,7 @@ function Router({ onReady }: { onReady?: () => void }) {
     return null;
   }
 
-  if (location === "/" && !user) {
+  if (location === "/") {
     return <LandingPage />;
   }
 
@@ -96,7 +96,6 @@ function Router({ onReady }: { onReady?: () => void }) {
   return (
     <AppShell>
       <Switch>
-        <Route path="/" component={DashboardPage} />
         <Route path="/dashboard" component={DashboardPage} />
         <Route path="/judgment-search" component={JudgmentSearchPage} />
         <Route path="/judgment-view" component={JudgmentViewPage} />
