@@ -261,6 +261,11 @@ export default function LandingPage() {
               &copy; {new Date().getFullYear()} Al Wakeelo. All rights reserved.
             </p>
           </div>
+          <div className="mt-6 text-center">
+            <p className="text-xs text-slate-600">
+              Al Wakeelo by <span className="text-slate-400 font-semibold">Majnun Studio</span>
+            </p>
+          </div>
         </div>
       </footer>
     </div>
