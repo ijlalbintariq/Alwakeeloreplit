@@ -28,6 +28,7 @@ import ResetPasswordPage from "@/pages/reset-password";
 import SharedConversationPage from "@/pages/shared-conversation";
 import PrivacyPolicyPage from "@/pages/privacy";
 import TermsOfServicePage from "@/pages/terms";
+import OrganizationPage from "@/pages/organization";
 import NotFound from "@/pages/not-found";
 import { AppShell } from "@/components/app-shell";
 
@@ -108,6 +109,7 @@ function Router({ onReady }: { onReady?: () => void }) {
         <Route path="/bookmarks" component={BookmarksPage} />
         <Route path="/history" component={HistoryPage} />
         <Route path="/knowledge-vault" component={KnowledgeVaultPage} />
+        <Route path="/organization" component={OrganizationPage} />
         <Route path="/admin" component={AdminPanelPage} />
         <Route path="/settings" component={UserPanelPage} />
         <Route component={NotFound} />

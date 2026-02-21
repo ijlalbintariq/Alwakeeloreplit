@@ -1,6 +1,7 @@
 import { db } from "./db";
 import {
   threads, messages, documents, bookmarks, searchHistory, statutes, caseLaw, githubKnowledge, queryCache, usageTracking, adminKnowledge, statuteDocuments, savedJudgments,
+  organizations, orgMembers, orgInvites, orgKnowledge,
   type Thread, type InsertThread,
   type Message, type InsertMessage,
   type Document, type InsertDocument,
@@ -13,7 +14,11 @@ import {
   type UsageTracking,
   type AdminKnowledge, type InsertAdminKnowledge,
   type StatuteDocument, type InsertStatuteDocument,
-  type SavedJudgment, type InsertSavedJudgment
+  type SavedJudgment, type InsertSavedJudgment,
+  type Organization, type InsertOrganization,
+  type OrgMember, type InsertOrgMember,
+  type OrgInvite, type InsertOrgInvite,
+  type OrgKnowledge, type InsertOrgKnowledge
 } from "@shared/schema";
 import { users, type User } from "@shared/models/auth";
 import { eq, desc, or, ilike, sql, and, lt, gte, count } from "drizzle-orm";
@@ -92,6 +97,25 @@ export interface IStorage {
   getStatuteDocument(id: number): Promise<StatuteDocument | undefined>;
   deleteStatuteDocument(id: number): Promise<void>;
   searchStatuteDocuments(query: string, limit?: number): Promise<StatuteDocument[]>;
+
+  createOrganization(org: InsertOrganization): Promise<Organization>;
+  getOrganization(id: number): Promise<Organization | undefined>;
+  getUserOrganization(userId: string): Promise<Organization | undefined>;
+  addOrgMember(member: InsertOrgMember): Promise<OrgMember>;
+  getOrgMembers(orgId: number): Promise<(OrgMember & { email: string | null; firstName: string | null; lastName: string | null })[]>;
+  removeOrgMember(orgId: number, userId: string): Promise<void>;
+  isOrgMember(orgId: number, userId: string): Promise<boolean>;
+  createOrgInvite(invite: InsertOrgInvite): Promise<OrgInvite>;
+  getOrgInvites(orgId: number): Promise<OrgInvite[]>;
+  getPendingInvitesForUser(email: string): Promise<(OrgInvite & { orgName: string })[]>;
+  acceptOrgInvite(inviteId: number, userId: string): Promise<void>;
+  declineOrgInvite(inviteId: number): Promise<void>;
+  deleteOrganization(id: number): Promise<void>;
+
+  addOrgKnowledge(entry: InsertOrgKnowledge): Promise<OrgKnowledge>;
+  getOrgKnowledge(orgId: number): Promise<OrgKnowledge[]>;
+  deleteOrgKnowledge(id: number): Promise<void>;
+  searchOrgKnowledge(orgId: number, query: string, limit?: number): Promise<OrgKnowledge[]>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -562,6 +586,139 @@ export class DatabaseStorage implements IStorage {
       .from(statuteDocuments)
       .where(ilike(statuteDocuments.title, `%${trimmed}%`))
       .orderBy(statuteDocuments.title)
+      .limit(limit);
+  }
+
+  async createOrganization(org: InsertOrganization): Promise<Organization> {
+    const [created] = await db.insert(organizations).values(org).returning();
+    await db.insert(orgMembers).values({ orgId: created.id, userId: org.ownerId, role: "owner" });
+    return created;
+  }
+
+  async getOrganization(id: number): Promise<Organization | undefined> {
+    const [org] = await db.select().from(organizations).where(eq(organizations.id, id));
+    return org;
+  }
+
+  async getUserOrganization(userId: string): Promise<Organization | undefined> {
+    const membership = await db.select({ orgId: orgMembers.orgId })
+      .from(orgMembers)
+      .where(eq(orgMembers.userId, userId))
+      .limit(1);
+    if (membership.length === 0) return undefined;
+    return this.getOrganization(membership[0].orgId);
+  }
+
+  async addOrgMember(member: InsertOrgMember): Promise<OrgMember> {
+    const [created] = await db.insert(orgMembers).values(member).returning();
+    return created;
+  }
+
+  async getOrgMembers(orgId: number): Promise<(OrgMember & { email: string | null; firstName: string | null; lastName: string | null })[]> {
+    const rows = await db.select({
+      id: orgMembers.id,
+      orgId: orgMembers.orgId,
+      userId: orgMembers.userId,
+      role: orgMembers.role,
+      joinedAt: orgMembers.joinedAt,
+      email: users.email,
+      firstName: users.firstName,
+      lastName: users.lastName,
+    })
+      .from(orgMembers)
+      .innerJoin(users, eq(orgMembers.userId, users.id))
+      .where(eq(orgMembers.orgId, orgId));
+    return rows;
+  }
+
+  async removeOrgMember(orgId: number, userId: string): Promise<void> {
+    await db.delete(orgMembers).where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, userId)));
+  }
+
+  async isOrgMember(orgId: number, userId: string): Promise<boolean> {
+    const [row] = await db.select({ id: orgMembers.id })
+      .from(orgMembers)
+      .where(and(eq(orgMembers.orgId, orgId), eq(orgMembers.userId, userId)));
+    return !!row;
+  }
+
+  async createOrgInvite(invite: InsertOrgInvite): Promise<OrgInvite> {
+    const [created] = await db.insert(orgInvites).values(invite).returning();
+    return created;
+  }
+
+  async getOrgInvites(orgId: number): Promise<OrgInvite[]> {
+    return await db.select().from(orgInvites)
+      .where(eq(orgInvites.orgId, orgId))
+      .orderBy(desc(orgInvites.createdAt));
+  }
+
+  async getPendingInvitesForUser(email: string): Promise<(OrgInvite & { orgName: string })[]> {
+    const rows = await db.select({
+      id: orgInvites.id,
+      orgId: orgInvites.orgId,
+      email: orgInvites.email,
+      invitedBy: orgInvites.invitedBy,
+      status: orgInvites.status,
+      createdAt: orgInvites.createdAt,
+      orgName: organizations.name,
+    })
+      .from(orgInvites)
+      .innerJoin(organizations, eq(orgInvites.orgId, organizations.id))
+      .where(and(eq(orgInvites.email, email.toLowerCase()), eq(orgInvites.status, "pending")));
+    return rows;
+  }
+
+  async acceptOrgInvite(inviteId: number, userId: string): Promise<void> {
+    const [invite] = await db.select().from(orgInvites).where(eq(orgInvites.id, inviteId));
+    if (!invite) return;
+    await db.update(orgInvites).set({ status: "accepted" }).where(eq(orgInvites.id, inviteId));
+    const existing = await this.isOrgMember(invite.orgId, userId);
+    if (!existing) {
+      await db.insert(orgMembers).values({ orgId: invite.orgId, userId, role: "member" });
+    }
+  }
+
+  async declineOrgInvite(inviteId: number): Promise<void> {
+    await db.update(orgInvites).set({ status: "declined" }).where(eq(orgInvites.id, inviteId));
+  }
+
+  async deleteOrganization(id: number): Promise<void> {
+    await db.delete(orgKnowledge).where(eq(orgKnowledge.orgId, id));
+    await db.delete(orgInvites).where(eq(orgInvites.orgId, id));
+    await db.delete(orgMembers).where(eq(orgMembers.orgId, id));
+    await db.delete(organizations).where(eq(organizations.id, id));
+  }
+
+  async addOrgKnowledge(entry: InsertOrgKnowledge): Promise<OrgKnowledge> {
+    const [doc] = await db.insert(orgKnowledge).values(entry).returning();
+    return doc;
+  }
+
+  async getOrgKnowledge(orgId: number): Promise<OrgKnowledge[]> {
+    return await db.select().from(orgKnowledge)
+      .where(eq(orgKnowledge.orgId, orgId))
+      .orderBy(desc(orgKnowledge.createdAt));
+  }
+
+  async deleteOrgKnowledge(id: number): Promise<void> {
+    await db.delete(orgKnowledge).where(eq(orgKnowledge.id, id));
+  }
+
+  async searchOrgKnowledge(orgId: number, query: string, limit: number = 5): Promise<OrgKnowledge[]> {
+    const words = query.toLowerCase().split(/\s+/).filter(w => w.length > 2);
+    if (words.length === 0) return [];
+
+    const conditions = words.map(word =>
+      or(
+        ilike(orgKnowledge.title, `%${word}%`),
+        ilike(orgKnowledge.content, `%${word}%`)
+      )
+    );
+
+    return await db.select()
+      .from(orgKnowledge)
+      .where(and(eq(orgKnowledge.orgId, orgId), or(...conditions)))
       .limit(limit);
   }
 }

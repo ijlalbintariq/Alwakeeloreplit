@@ -177,6 +177,10 @@ async function checkUsageLimit(userId: string, feature: string, res: any): Promi
     }
 
     const tier = await storage.getUserTier(userId);
+    if (tier === "enterprise") {
+      return true;
+    }
+
     const limits = TIER_LIMITS[tier] || TIER_LIMITS.free;
     const usedThisMonth = await storage.getMonthlyUsageCount(userId);
 
@@ -325,6 +329,22 @@ async function gatherKnowledgeContext(query: string, userId?: string): Promise<s
         contextParts.push(`--- ${doc.title} ---\n${excerpt}`);
       }
     }
+  }
+
+  if (userId) {
+    try {
+      const userOrg = await storage.getUserOrganization(userId);
+      if (userOrg) {
+        const orgDocs = await storage.searchOrgKnowledge(userOrg.id, query, 3);
+        if (orgDocs.length > 0) {
+          contextParts.push(`=== ORGANIZATION KNOWLEDGE BASE (${userOrg.name}) ===`);
+          for (const doc of orgDocs) {
+            const excerpt = doc.content.length > KNOWLEDGE_EXCERPT_LIMIT ? doc.content.substring(0, KNOWLEDGE_EXCERPT_LIMIT) + "..." : doc.content;
+            contextParts.push(`--- ${doc.title} ---\n${excerpt}`);
+          }
+        }
+      }
+    } catch (e) {}
   }
 
   if (contextParts.length === 0) return "";
@@ -870,6 +890,7 @@ export async function registerRoutes(
 
       const userTier = await storage.getUserTier(userId);
       const canUseTurbo = turbo && (userTier === "pro" || userTier === "enterprise");
+      const isEnterprise = userTier === "enterprise";
 
       let systemPrompt = getLegalSystemPrompt();
       if (type === "draft" || type === "contract-drafting") {
@@ -893,7 +914,7 @@ export async function registerRoutes(
       if (attachmentContext) {
         systemPrompt += `\n\nATTACHED DOCUMENTS FROM USER:\nThe user has attached the following documents for your reference. Analyze them carefully and use them to inform your response.${attachmentContext}`;
       }
-      let usedModel = canUseTurbo ? "gemini-3-pro-preview" : "gemini-3-flash-preview";
+      let usedModel = (canUseTurbo || isEnterprise) ? "gemini-3-pro-preview" : "gemini-3-flash-preview";
       const featureKey = (type === "draft" || type === "contract-drafting") ? type : "chat";
       const tokenLimit = TOKEN_LIMITS[featureKey as keyof typeof TOKEN_LIMITS] || TOKEN_LIMITS.chat;
       const systemPromptFull = systemPrompt + knowledgeContext;
@@ -2242,6 +2263,186 @@ Instructions:
       }
       res.status(500).json({ message: "Failed to generate response" });
     }
+  });
+
+  // ========== ORGANIZATION / TEAM ROUTES ==========
+
+  app.get("/api/org", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    const userId = (req.user as any).id;
+    const org = await storage.getUserOrganization(userId);
+    res.json(org || null);
+  });
+
+  app.post("/api/org", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    const userId = (req.user as any).id;
+    const user = await storage.getUserProfile(userId);
+    if (!user || (user.subscriptionTier !== "enterprise" && !user.isAdmin)) {
+      return res.status(403).json({ message: "Only Enterprise users can create organizations" });
+    }
+    const existing = await storage.getUserOrganization(userId);
+    if (existing) return res.status(400).json({ message: "You already belong to an organization" });
+    const { name, description } = req.body;
+    if (!name || typeof name !== "string") return res.status(400).json({ message: "Organization name is required" });
+    const org = await storage.createOrganization({ name, description: description || null, ownerId: userId });
+    res.json(org);
+  });
+
+  app.delete("/api/org/:id", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    const userId = (req.user as any).id;
+    const orgId = parseInt(req.params.id);
+    const org = await storage.getOrganization(orgId);
+    if (!org || org.ownerId !== userId) return res.status(403).json({ message: "Only the organization owner can delete it" });
+    await storage.deleteOrganization(orgId);
+    res.json({ message: "Organization deleted" });
+  });
+
+  app.get("/api/org/:id/members", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    const userId = (req.user as any).id;
+    const orgId = parseInt(req.params.id);
+    const isMember = await storage.isOrgMember(orgId, userId);
+    if (!isMember) return res.status(403).json({ message: "Not a member of this organization" });
+    const members = await storage.getOrgMembers(orgId);
+    res.json(members);
+  });
+
+  app.post("/api/org/:id/invite", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    const userId = (req.user as any).id;
+    const orgId = parseInt(req.params.id);
+    const org = await storage.getOrganization(orgId);
+    if (!org) return res.status(404).json({ message: "Organization not found" });
+    if (org.ownerId !== userId) return res.status(403).json({ message: "Only the owner can invite members" });
+    const { email } = req.body;
+    if (!email || typeof email !== "string") return res.status(400).json({ message: "Email is required" });
+    const invite = await storage.createOrgInvite({ orgId, email: email.toLowerCase(), invitedBy: userId });
+    res.json(invite);
+  });
+
+  app.get("/api/org/:id/invites", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    const userId = (req.user as any).id;
+    const orgId = parseInt(req.params.id);
+    const org = await storage.getOrganization(orgId);
+    if (!org || org.ownerId !== userId) return res.status(403).json({ message: "Only the owner can view invites" });
+    const invites = await storage.getOrgInvites(orgId);
+    res.json(invites);
+  });
+
+  app.delete("/api/org/:orgId/members/:memberId", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    const userId = (req.user as any).id;
+    const orgId = parseInt(req.params.orgId);
+    const memberId = req.params.memberId;
+    const org = await storage.getOrganization(orgId);
+    if (!org || org.ownerId !== userId) return res.status(403).json({ message: "Only the owner can remove members" });
+    if (memberId === userId) return res.status(400).json({ message: "Cannot remove yourself as owner" });
+    await storage.removeOrgMember(orgId, memberId);
+    res.json({ message: "Member removed" });
+  });
+
+  app.get("/api/org/invites/pending", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    const user = req.user as any;
+    const invites = await storage.getPendingInvitesForUser(user.email);
+    res.json(invites);
+  });
+
+  app.post("/api/org/invites/:id/accept", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    const user = req.user as any;
+    const inviteId = parseInt(req.params.id);
+    const pendingInvites = await storage.getPendingInvitesForUser(user.email);
+    const invite = pendingInvites.find((i: any) => i.id === inviteId);
+    if (!invite) return res.status(403).json({ message: "This invite does not belong to you" });
+    const existingOrg = await storage.getUserOrganization(user.id);
+    if (existingOrg) return res.status(400).json({ message: "You already belong to an organization" });
+    await storage.acceptOrgInvite(inviteId, user.id);
+    res.json({ message: "Invite accepted" });
+  });
+
+  app.post("/api/org/invites/:id/decline", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    const user = req.user as any;
+    const inviteId = parseInt(req.params.id);
+    const pendingInvites = await storage.getPendingInvitesForUser(user.email);
+    const invite = pendingInvites.find((i: any) => i.id === inviteId);
+    if (!invite) return res.status(403).json({ message: "This invite does not belong to you" });
+    await storage.declineOrgInvite(inviteId);
+    res.json({ message: "Invite declined" });
+  });
+
+  // ========== ORG KNOWLEDGE ROUTES ==========
+
+  app.get("/api/org/:id/knowledge", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    const userId = (req.user as any).id;
+    const orgId = parseInt(req.params.id);
+    const isMember = await storage.isOrgMember(orgId, userId);
+    if (!isMember) return res.status(403).json({ message: "Not a member" });
+    const docs = await storage.getOrgKnowledge(orgId);
+    res.json(docs);
+  });
+
+  const orgKnowledgeUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
+
+  app.post("/api/org/:id/knowledge", orgKnowledgeUpload.single("file"), async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    const userId = (req.user as any).id;
+    const orgId = parseInt(req.params.id);
+    const isMember = await storage.isOrgMember(orgId, userId);
+    if (!isMember) return res.status(403).json({ message: "Not a member" });
+
+    const file = req.file;
+    if (!file) return res.status(400).json({ message: "No file uploaded" });
+
+    let content = "";
+    const filename = file.originalname.toLowerCase();
+
+    try {
+      if (filename.endsWith(".txt")) {
+        content = file.buffer.toString("utf-8");
+      } else if (filename.endsWith(".pdf")) {
+        const { text } = await extractText(new Uint8Array(file.buffer));
+        content = text;
+      } else if (filename.endsWith(".docx")) {
+        const result = await mammoth.extractRawText({ buffer: file.buffer });
+        content = result.value;
+      } else {
+        return res.status(400).json({ message: "Unsupported file type. Use TXT, PDF, or DOCX." });
+      }
+    } catch (err: any) {
+      return res.status(500).json({ message: "Failed to extract text from file" });
+    }
+
+    const title = req.body.title || file.originalname;
+    const category = req.body.category || "general";
+
+    const doc = await storage.addOrgKnowledge({
+      orgId,
+      title,
+      filename: file.originalname,
+      content,
+      category,
+      uploadedBy: userId,
+    });
+
+    res.json(doc);
+  });
+
+  app.delete("/api/org/:orgId/knowledge/:docId", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    const userId = (req.user as any).id;
+    const orgId = parseInt(req.params.orgId);
+    const docId = parseInt(req.params.docId);
+    const org = await storage.getOrganization(orgId);
+    if (!org) return res.status(404).json({ message: "Organization not found" });
+    if (org.ownerId !== userId) return res.status(403).json({ message: "Only the organization owner can delete knowledge documents" });
+    await storage.deleteOrgKnowledge(docId);
+    res.json({ message: "Knowledge document deleted" });
   });
 
   storage.cleanExpiredCache(7).then(count => {

@@ -3,7 +3,7 @@ import { useAuth } from "@/hooks/use-auth";
 import {
   Scale, LayoutDashboard, Gavel, Book, FileText, Bookmark,
   History, FileBadge, Sparkles, Database, LogOut,
-  User as UserIcon, Shield, Settings
+  User as UserIcon, Shield, Settings, Building2
 } from "lucide-react";
 import {
   SidebarProvider,
@@ -32,6 +32,7 @@ const NAVIGATION_ITEMS = [
   { id: "bookmarks", label: "Bookmarks", icon: Bookmark, href: "/bookmarks" },
   { id: "history", label: "Search History", icon: History, href: "/history" },
   { id: "knowledge-vault", label: "Knowledge Vault", icon: Database, href: "/knowledge-vault" },
+  { id: "organization", label: "Organization", icon: Building2, href: "/organization" },
 ];
 
 function AppSidebar() {

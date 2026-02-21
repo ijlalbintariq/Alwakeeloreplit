@@ -75,6 +75,15 @@ The project uses a three-directory monorepo pattern:
 - **Rate limiting**: Per-user 2-second cooldown between AI requests (in-memory Map with auto-cleanup)
 - **Cost tracking**: Each AI call estimates input/output tokens and cost, stored in usage_tracking table. Admin panel shows per-feature cost breakdown with progress bars
 
+### Enterprise Features
+- **Organizations**: Enterprise users can create organizations with team collaboration. Tables: `organizations`, `org_members`, `org_invites`, `org_knowledge`
+- **Team Management**: Owner can invite members by email, remove members. Invited users see pending invitations and can accept/decline. Single-org constraint enforced
+- **Custom Knowledge Base**: Organization members can upload private legal documents (TXT, PDF, DOCX) to a shared org knowledge base. These documents are automatically included as AI context for all org members
+- **Priority API Access**: Enterprise users bypass monthly query limits and always use the Pro model (gemini-3-pro-preview) for higher quality responses
+- **Authorization**: Invite accept/decline validates ownership. Knowledge deletion restricted to org owner. Org membership uniqueness enforced
+- **Frontend**: `/organization` page with create org form, team member list with role badges, invite system, knowledge base upload/management
+- **API Routes**: `/api/org` (CRUD), `/api/org/:id/members`, `/api/org/:id/invite`, `/api/org/:id/invites`, `/api/org/invites/pending`, `/api/org/invites/:id/accept|decline`, `/api/org/:id/knowledge` (CRUD with file upload)
+
 ### PWA (Progressive Web App)
 - **Manifest**: `client/public/manifest.json` with app name, icons, theme color
 - **Service Worker**: `client/public/sw.js` with network-first strategy for pages, cache fallback for offline
