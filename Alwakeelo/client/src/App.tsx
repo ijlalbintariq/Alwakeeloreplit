@@ -29,6 +29,7 @@ import SharedConversationPage from "@/pages/shared-conversation";
 import PrivacyPolicyPage from "@/pages/privacy";
 import TermsOfServicePage from "@/pages/terms";
 import OrganizationPage from "@/pages/organization";
+import InstallAppPage from "@/pages/install-app";
 import NotFound from "@/pages/not-found";
 import { AppShell } from "@/components/app-shell";
 
@@ -84,6 +85,10 @@ function Router({ onReady }: { onReady?: () => void }) {
 
   if (location === "/terms") {
     return <TermsOfServicePage />;
+  }
+
+  if (location === "/install") {
+    return <InstallAppPage />;
   }
 
   if (!user) {

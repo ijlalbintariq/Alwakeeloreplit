@@ -14,6 +14,7 @@ import crypto from "crypto";
 import multer from "multer";
 import { extractText } from "unpdf";
 import mammoth from "mammoth";
+import { isApexAvailable, getApexModelsForTier, chatWithApex, type ApexModel } from "./apex-ai";
 
 let _ai: GoogleGenAI | null = null;
 function getAI(): GoogleGenAI {
@@ -2148,8 +2149,8 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
   });
 
   app.get("/api/statute-lookup", async (req, res) => {
-    const userId = getUserId(req);
-    if (!userId) return res.sendStatus(401);
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    const userId = (req.user as any).id;
     try {
       const name = (req.query.name as string) || "";
       const section = (req.query.section as string) || "";
@@ -2262,6 +2263,85 @@ Instructions:
         return res.status(429).json({ message: "Rate limit exceeded" });
       }
       res.status(500).json({ message: "Failed to generate response" });
+    }
+  });
+
+  // ========== APEX AI MODEL ROUTES ==========
+
+  app.get("/api/apex/models", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    const userId = (req.user as any).id;
+    const tier = await storage.getUserTier(userId);
+    const available = isApexAvailable();
+    const models = available ? getApexModelsForTier(tier) : [];
+    res.json({ available, models, tier });
+  });
+
+  app.post("/api/apex/chat", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    const userId = (req.user as any).id;
+    const tier = await storage.getUserTier(userId);
+
+    if (!isApexAvailable()) {
+      return res.status(503).json({ message: "Apex AI is not configured" });
+    }
+
+    const { model, message, threadId, systemContext } = req.body;
+    if (!model || !message) {
+      return res.status(400).json({ message: "Model and message are required" });
+    }
+
+    const allowedModels = getApexModelsForTier(tier);
+    if (!allowedModels.find(m => m.id === model)) {
+      return res.status(403).json({ message: `Your ${tier} plan does not include access to this model` });
+    }
+
+    const allowed = await checkUsageLimit(userId, "chat", res);
+    if (!allowed) return;
+
+    try {
+      let systemPrompt = getLegalSystemPrompt();
+      if (systemContext) {
+        systemPrompt += `\n\n${systemContext}`;
+      }
+
+      const knowledgeContext = await gatherKnowledgeContext(message, userId);
+      systemPrompt += knowledgeContext;
+
+      const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+        { role: "system", content: systemPrompt },
+      ];
+
+      if (threadId) {
+        const threadMessages = await storage.getMessages(threadId);
+        const recentMessages = threadMessages.slice(-10);
+        for (const tm of recentMessages) {
+          messages.push({ role: tm.role as "user" | "assistant", content: tm.content });
+        }
+      }
+
+      messages.push({ role: "user", content: message });
+
+      const result = await chatWithApex({
+        model: model as ApexModel,
+        messages,
+        maxTokens: model === "apex" ? 4096 : 8192,
+      });
+
+      const inputText = messages.map(m => m.content).join("\n");
+      await logUsageCost(userId, "chat", `apex-${model}`, inputText, result.content);
+
+      res.json({
+        content: result.content,
+        reasoning: result.reasoning,
+        model: result.model,
+      });
+    } catch (err: any) {
+      console.error("Error in Apex chat:", err);
+      if (err?.status === 429 || err?.message?.includes("429")) {
+        return res.status(429).json({ message: "Rate limit exceeded. Please try again shortly." });
+      }
+      res.status(500).json({ message: err.message || "Failed to generate response" });
     }
   });
 

@@ -84,10 +84,21 @@ The project uses a three-directory monorepo pattern:
 - **Frontend**: `/organization` page with create org form, team member list with role badges, invite system, knowledge base upload/management
 - **API Routes**: `/api/org` (CRUD), `/api/org/:id/members`, `/api/org/:id/invite`, `/api/org/:id/invites`, `/api/org/invites/pending`, `/api/org/invites/:id/accept|decline`, `/api/org/:id/knowledge` (CRUD with file upload)
 
+### Apex AI Integration (Kimi K2.5)
+- **Branding**: Kimi K2.5 by Moonshot AI, branded as "Apex" models within Al Wakeelo
+- **Models**: 
+  - `apex` (Apex) — For Pro users. Fast instant mode (temp 0.6, 4K tokens)
+  - `apex-pro` (Apex Pro) — For Enterprise users. Thinking mode with reasoning traces (temp 1.0, 8K tokens)
+  - `apex-agent` (Apex Agent) — For Enterprise users. Agent capabilities (temp 0.7, 8K tokens)
+- **Backend**: `server/apex-ai.ts` — Moonshot OpenAI-compatible API at `api.moonshot.ai/v1`. Requires `MOONSHOT_API_KEY` env var
+- **Frontend**: Model selector dropdown in chat input area. Shows available Apex models based on user tier. Emerald green accent for Apex branding
+- **API Routes**: GET `/api/apex/models` (available models per tier), POST `/api/apex/chat` (send message to Apex model)
+- **Knowledge Integration**: Apex chat includes same legal system prompt and knowledge context as Gemini
+
 ### PWA (Progressive Web App)
 - **Manifest**: `client/public/manifest.json` with app name, icons, theme color
 - **Service Worker**: `client/public/sw.js` with network-first strategy for pages, cache fallback for offline
-- **Install**: Users can "Add to Home Screen" on mobile browsers for native-like experience
+- **Install**: Users can "Add to Home Screen" on mobile browsers for native-like experience. Dedicated install guide page at `/install` with step-by-step instructions for iOS, Android, and Desktop
 
 ### Authentication
 - **Method**: Standalone email/password authentication with optional Google OAuth
@@ -119,6 +130,7 @@ The `attached_assets/` directory contains reference files from a previous versio
 - `GOOGLE_API_KEY` — Google Gemini API key (user-provided)
 - `GOOGLE_CLIENT_ID` — Google OAuth client ID (optional, for Google login)
 - `GOOGLE_CLIENT_SECRET` — Google OAuth client secret (optional, for Google login)
+- `MOONSHOT_API_KEY` — Moonshot AI API key for Apex models (optional, for Kimi K2.5 integration)
 
 ### Key NPM Dependencies
 - **Server**: express, drizzle-orm, pg, passport, openid-client, express-session, connect-pg-simple, @google/genai, zod
