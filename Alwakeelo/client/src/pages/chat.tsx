@@ -22,7 +22,10 @@ interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   attachments?: string[];
+  modelName?: string;
 }
+
+type AiMode = "standard" | "turbo" | string;
 
 const chatStateStore: Record<string, { messages: ChatMessage[]; shareUrl: string | null; sharedThreadId: number | null }> = {};
 
@@ -44,7 +47,8 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
   const [input, setInput] = useState(initialMessage || "");
   const [isLoading, setIsLoading] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
-  const [turboMode, setTurboMode] = useState(false);
+  const [aiMode, setAiMode] = useState<AiMode>("standard");
+  const [showModelMenu, setShowModelMenu] = useState(false);
   const [shareUrl, setShareUrl] = useState<string | null>(stored?.shareUrl || null);
   const [sharedThreadId, setSharedThreadId] = useState<number | null>(stored?.sharedThreadId || null);
   const [isSharing, setIsSharing] = useState(false);
@@ -53,14 +57,15 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
   const [bookmarkedIds, setBookmarkedIds] = useState<Set<string>>(new Set());
   const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
   const [isTranscribing, setIsTranscribing] = useState(false);
-  const [selectedApexModel, setSelectedApexModel] = useState<string | null>(null);
-  const [showModelMenu, setShowModelMenu] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
 
   const { data: usage } = useQuery<UsageData>({ queryKey: ["/api/usage"] });
   const canUseTurbo = usage?.tier === "pro" || usage?.tier === "enterprise";
+  const isApexMode = aiMode !== "standard" && aiMode !== "turbo";
+  const selectedApexModel = isApexMode ? aiMode : null;
+  const turboMode = aiMode === "turbo";
 
   const { data: apexData } = useQuery<ApexModelsData>({
     queryKey: ["/api/apex/models"],
@@ -70,6 +75,28 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
     },
   });
 
+  const getModelDisplayName = useCallback((modelId: string): string => {
+    const modelNames: Record<string, string> = {
+      "standard": "Standard",
+      "turbo": "Turbo",
+      "gemini-3-flash-preview": "Standard",
+      "gemini-3-pro-preview": "Turbo",
+      "google/gemini-2.0-flash-001": "Standard",
+    };
+    if (modelNames[modelId]) return modelNames[modelId];
+    const apexModel = apexData?.models.find(m => m.id === modelId);
+    if (apexModel) return apexModel.name;
+    if (modelId.includes("apex") || modelId.includes("kimi")) return "Apex";
+    return modelId;
+  }, [apexData]);
+
+  const currentModeName = useCallback((): { name: string; color: string; icon: "zap" | "sparkles" | "standard" } => {
+    if (aiMode === "standard") return { name: "Standard", color: "text-slate-400", icon: "standard" };
+    if (aiMode === "turbo") return { name: "Turbo", color: "text-purple-400", icon: "zap" };
+    const apexModel = apexData?.models.find(m => m.id === aiMode);
+    return { name: apexModel?.name || "Apex", color: "text-emerald-400", icon: "sparkles" };
+  }, [aiMode, apexData]);
+
   useEffect(() => {
     chatStateStore[type] = { messages, shareUrl, sharedThreadId };
   }, [messages, shareUrl, sharedThreadId, type]);
@@ -77,6 +104,18 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, isLoading]);
+
+  useEffect(() => {
+    if (!showModelMenu) return;
+    const handleClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (!target.closest("[data-testid='button-model-selector']") && !target.closest(".model-menu-dropdown")) {
+        setShowModelMenu(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [showModelMenu]);
 
   useEffect(() => {
     if (initialMessage && messages.length === 0) {
@@ -220,7 +259,8 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
       const contentType = response.headers.get("content-type") || "";
       if (contentType.includes("application/json")) {
         const data = await response.json();
-        setMessages([...updated, { id: assistantId, role: "assistant", content: data.content }]);
+        const modelLabel = data.model ? getModelDisplayName(data.model) : (isApexMode ? getModelDisplayName(aiMode) : undefined);
+        setMessages([...updated, { id: assistantId, role: "assistant", content: data.content, modelName: modelLabel }]);
       } else {
         setMessages([...updated, { id: assistantId, role: "assistant", content: "" }]);
         const reader = response.body?.getReader();
@@ -245,6 +285,14 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
                     throw { message: parsed.error, isLimit: false };
                   }
                   if (parsed.done) {
+                    const modelLabel = parsed.model ? getModelDisplayName(parsed.model) : getModelDisplayName(aiMode);
+                    setMessages(prev => {
+                      const last = prev[prev.length - 1];
+                      if (last && last.id === assistantId) {
+                        return [...prev.slice(0, -1), { ...last, modelName: modelLabel }];
+                      }
+                      return prev;
+                    });
                     break;
                   }
                   if (parsed.text) {
@@ -433,6 +481,19 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
               >
                 {m.role === "assistant" ? (
                   <>
+                    {m.modelName && (
+                      <div className="flex items-center gap-1.5 mb-3 pb-2 border-b border-slate-700/30">
+                        <span className={`text-[9px] font-black uppercase tracking-widest ${
+                          m.modelName === "Turbo" ? "text-purple-400" :
+                          m.modelName === "Standard" ? "text-slate-500" :
+                          "text-emerald-400"
+                        }`}>
+                          {m.modelName === "Turbo" && <Zap size={9} className="inline mr-1" />}
+                          {m.modelName !== "Turbo" && m.modelName !== "Standard" && <Sparkles size={9} className="inline mr-1" />}
+                          {m.modelName}
+                        </span>
+                      </div>
+                    )}
                     <LegalMarkdown content={displayContent} />
                     {parsed?.references && <ReferenceCards references={parsed.references} />}
                   </>
@@ -520,92 +581,99 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
 
       <div className="p-4 md:p-6 bg-[#0f172a]/50 border-t border-slate-800">
         <div className="flex items-center gap-2 mb-2 px-2 flex-wrap">
-          <button
-            onClick={() => {
-              if (selectedApexModel) {
-                setSelectedApexModel(null);
-              } else if (canUseTurbo) {
-                setTurboMode(!turboMode);
-              }
-            }}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${
-              !selectedApexModel && turboMode && canUseTurbo
-                ? "bg-purple-500/20 text-purple-400 border border-purple-500/30"
-                : !selectedApexModel && canUseTurbo
-                  ? "text-slate-500 hover:text-slate-300 hover:bg-slate-800/50"
-                  : selectedApexModel
-                    ? "text-slate-500 hover:text-slate-300 hover:bg-slate-800/50"
-                    : "text-slate-600 cursor-not-allowed"
-            }`}
-            data-testid="button-turbo-toggle"
-            title={canUseTurbo ? (turboMode ? "Turbo Mode: ON (Pro Model)" : "Turbo Mode: OFF (Standard Model)") : "Upgrade to Pro to unlock Turbo"}
-          >
-            {canUseTurbo || selectedApexModel ? (
-              <Zap size={12} className={turboMode && !selectedApexModel ? "text-purple-400" : ""} />
-            ) : (
-              <Lock size={10} />
-            )}
-            {!selectedApexModel && turboMode && canUseTurbo ? "Turbo" : "Standard"}
-          </button>
-
-          {apexData?.available && apexData.models.length > 0 && (
-            <div className="relative">
-              <button
-                onClick={() => setShowModelMenu(!showModelMenu)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${
-                  selectedApexModel
-                    ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                    : "text-slate-500 hover:text-emerald-400 hover:bg-slate-800/50"
-                }`}
-              >
-                <Sparkles size={12} className={selectedApexModel ? "text-emerald-400" : ""} />
-                {selectedApexModel
-                  ? apexData.models.find(m => m.id === selectedApexModel)?.name || "Apex"
-                  : "Apex Models"}
-                <ChevronDown size={10} />
-              </button>
-              {showModelMenu && (
-                <div className="absolute bottom-full left-0 mb-2 bg-[#1e293b] border border-slate-700 rounded-xl shadow-2xl overflow-hidden min-w-[220px] z-50">
-                  <button
-                    onClick={() => { setSelectedApexModel(null); setShowModelMenu(false); }}
-                    className={`w-full text-left px-4 py-3 text-xs hover:bg-slate-800 transition-colors border-b border-slate-700/50 ${!selectedApexModel ? "bg-slate-800 text-white" : "text-slate-400"}`}
-                  >
-                    <div className="font-bold">Standard (Gemini)</div>
-                    <div className="text-[10px] text-slate-500 mt-0.5">Default AI model</div>
-                  </button>
-                  {apexData.models.map(model => (
-                    <button
-                      key={model.id}
-                      onClick={() => { setSelectedApexModel(model.id); setTurboMode(false); setShowModelMenu(false); }}
-                      className={`w-full text-left px-4 py-3 text-xs hover:bg-slate-800 transition-colors border-b border-slate-700/50 last:border-0 ${selectedApexModel === model.id ? "bg-emerald-500/10 text-emerald-400" : "text-slate-400"}`}
-                    >
-                      <div className="font-bold flex items-center gap-1.5">
-                        <Sparkles size={11} className="text-emerald-500" />
-                        {model.name}
-                      </div>
-                      <div className="text-[10px] text-slate-500 mt-0.5">{model.description}</div>
-                    </button>
-                  ))}
-                </div>
+          <div className="relative">
+            <button
+              onClick={() => setShowModelMenu(!showModelMenu)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all border ${
+                aiMode === "turbo"
+                  ? "bg-purple-500/20 text-purple-400 border-purple-500/30"
+                  : isApexMode
+                    ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
+                    : "text-slate-400 border-slate-700 hover:border-slate-600 hover:text-slate-300"
+              }`}
+              data-testid="button-model-selector"
+            >
+              {aiMode === "turbo" ? (
+                <Zap size={12} className="text-purple-400" />
+              ) : isApexMode ? (
+                <Sparkles size={12} className="text-emerald-400" />
+              ) : (
+                <Scale size={12} />
               )}
-            </div>
-          )}
+              {currentModeName().name}
+              <ChevronDown size={10} />
+            </button>
+            {showModelMenu && (
+              <div className="model-menu-dropdown absolute bottom-full left-0 mb-2 bg-[#1e293b] border border-slate-700 rounded-xl shadow-2xl overflow-hidden min-w-[260px] z-50">
+                <div className="px-4 py-2 text-[9px] text-slate-500 uppercase tracking-widest font-bold border-b border-slate-700/50 bg-slate-800/50">
+                  Select AI Model
+                </div>
+                <button
+                  onClick={() => { setAiMode("standard"); setShowModelMenu(false); }}
+                  className={`w-full text-left px-4 py-3 text-xs hover:bg-slate-800 transition-colors border-b border-slate-700/50 ${aiMode === "standard" ? "bg-slate-800 text-white" : "text-slate-400"}`}
+                >
+                  <div className="font-bold flex items-center gap-1.5">
+                    <Scale size={11} className="text-slate-400" />
+                    Standard
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">OpenRouter — fast, reliable</div>
+                </button>
+                {canUseTurbo && (
+                  <button
+                    onClick={() => { setAiMode("turbo"); setShowModelMenu(false); }}
+                    className={`w-full text-left px-4 py-3 text-xs hover:bg-slate-800 transition-colors border-b border-slate-700/50 ${aiMode === "turbo" ? "bg-purple-500/10 text-purple-400" : "text-slate-400"}`}
+                  >
+                    <div className="font-bold flex items-center gap-1.5">
+                      <Zap size={11} className="text-purple-500" />
+                      Turbo
+                    </div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">Gemini Pro — deeper analysis</div>
+                  </button>
+                )}
+                {!canUseTurbo && (
+                  <div className="w-full text-left px-4 py-3 text-xs text-slate-600 border-b border-slate-700/50">
+                    <div className="font-bold flex items-center gap-1.5">
+                      <Lock size={10} className="text-slate-600" />
+                      Turbo
+                      <span className="text-[8px] bg-amber-500/20 text-amber-500 px-1.5 py-0.5 rounded-full font-black">PRO</span>
+                    </div>
+                    <div className="text-[10px] text-slate-600 mt-0.5">Upgrade to Pro to unlock</div>
+                  </div>
+                )}
+                {canUseTurbo && apexData?.available && apexData.models.length > 0 && (
+                  <>
+                    <div className="px-4 py-1.5 text-[9px] text-emerald-500/70 uppercase tracking-widest font-bold border-b border-slate-700/50 bg-emerald-500/5">
+                      Apex Models
+                    </div>
+                    {apexData.models.map(model => (
+                      <button
+                        key={model.id}
+                        onClick={() => { setAiMode(model.id); setShowModelMenu(false); }}
+                        className={`w-full text-left px-4 py-3 text-xs hover:bg-slate-800 transition-colors border-b border-slate-700/50 last:border-0 ${aiMode === model.id ? "bg-emerald-500/10 text-emerald-400" : "text-slate-400"}`}
+                      >
+                        <div className="font-bold flex items-center gap-1.5">
+                          <Sparkles size={11} className="text-emerald-500" />
+                          {model.name}
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">{model.description}</div>
+                      </button>
+                    ))}
+                  </>
+                )}
+                {(!apexData?.available || !apexData.models.length) && !canUseTurbo && (
+                  <div className="px-4 py-2 text-[9px] text-slate-600 border-t border-slate-700/30">
+                    Upgrade to Pro for more models
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
-          {!canUseTurbo && !selectedApexModel && (
-            <span className="text-[9px] text-slate-600 tracking-wide" data-testid="text-turbo-locked">
-              Upgrade to Pro for Turbo mode
-            </span>
-          )}
-          {turboMode && canUseTurbo && !selectedApexModel && (
-            <span className="text-[9px] text-purple-400/70 tracking-wide" data-testid="text-turbo-active">
-              Using advanced AI model for deeper analysis
-            </span>
-          )}
-          {selectedApexModel && (
-            <span className="text-[9px] text-emerald-400/70 tracking-wide">
-              Using {apexData?.models.find(m => m.id === selectedApexModel)?.name}
-            </span>
-          )}
+          <span className={`text-[9px] tracking-wide ${currentModeName().color}`}>
+            {aiMode === "standard" ? "" :
+              aiMode === "turbo" ? "Deeper analysis with Gemini Pro" :
+              `Using ${currentModeName().name}`}
+          </span>
         </div>
 
         {attachedFiles.length > 0 && (
