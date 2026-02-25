@@ -67,7 +67,7 @@ export default function PrivacyPolicyPage() {
             <p className="text-slate-300 leading-relaxed mb-3">We use the collected information for:</p>
             <ul className="list-disc list-inside text-slate-300 space-y-1 ml-4">
               <li>Providing and maintaining the AI legal assistant Service</li>
-              <li>Processing your queries through our AI engine (Google Gemini)</li>
+              <li>Processing your queries through our AI engine</li>
               <li>Personalizing your experience and improving our Service</li>
               <li>Managing your account and subscription</li>
               <li>Sending important service notifications</li>
@@ -81,7 +81,7 @@ export default function PrivacyPolicyPage() {
             <h2 className="text-xl font-bold text-amber-500 mb-3">4. Data Sharing and Disclosure</h2>
             <p className="text-slate-300 leading-relaxed mb-3">We may share your information with:</p>
             <ul className="list-disc list-inside text-slate-300 space-y-1 ml-4">
-              <li><strong className="text-white">AI Service Providers:</strong> Your queries and uploaded documents are processed through Google's Gemini AI. Please review Google's privacy policy for details on their data handling.</li>
+              <li><strong className="text-white">AI Service Providers:</strong> Your queries and uploaded documents are processed through third-party AI services. Please review their respective privacy policies for details on data handling.</li>
               <li><strong className="text-white">Authentication Providers:</strong> If you use Google OAuth, certain profile information is exchanged with Google.</li>
               <li><strong className="text-white">Legal Requirements:</strong> We may disclose information if required by Pakistani law, court order, or government request.</li>
             </ul>
@@ -126,7 +126,7 @@ export default function PrivacyPolicyPage() {
           <section>
             <h2 className="text-xl font-bold text-amber-500 mb-3">9. Third-Party Services</h2>
             <p className="text-slate-300 leading-relaxed">
-              Our Service integrates with third-party services including Google Gemini AI for processing legal queries, Google OAuth for authentication, and GitHub for sourcing legal knowledge documents. Each of these services has its own privacy policy governing data use.
+              Our Service integrates with third-party services for processing legal queries, authentication, and sourcing legal knowledge documents. Each of these services has its own privacy policy governing data use.
             </p>
           </section>
 

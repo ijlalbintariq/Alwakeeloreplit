@@ -68,7 +68,7 @@ export function getApexModelsForTier(tier: string): Array<{ id: ApexModel; name:
     models.push({
       id: "apex",
       name: "Apex",
-      description: "Fast, intelligent responses powered by Kimi K2.5",
+      description: "Fast, intelligent responses for legal queries",
     });
   }
 

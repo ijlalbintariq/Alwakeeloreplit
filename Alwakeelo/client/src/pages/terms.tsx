@@ -35,7 +35,7 @@ export default function TermsOfServicePage() {
           <section>
             <h2 className="text-xl font-bold text-amber-500 mb-3">2. Description of Service</h2>
             <p className="text-slate-300 leading-relaxed">
-              Al Wakeelo is an AI-powered legal assistant platform designed for Pakistani legal professionals. The Service provides AI legal consultation, judgment and statute search, legal document drafting, contract generation, document analysis, audio transcription, and a knowledge vault of Pakistani legal texts. The Service utilizes artificial intelligence (Google Gemini) to generate responses and analysis.
+              Al Wakeelo is an AI-powered legal assistant platform designed for Pakistani legal professionals. The Service provides AI legal consultation, judgment and statute search, legal document drafting, contract generation, document analysis, audio transcription, and a knowledge vault of Pakistani legal texts. The Service utilizes advanced artificial intelligence to generate responses and analysis.
             </p>
           </section>
 

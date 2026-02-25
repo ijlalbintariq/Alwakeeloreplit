@@ -86,7 +86,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
     if (modelNames[modelId]) return modelNames[modelId];
     const apexModel = apexData?.models.find(m => m.id === modelId);
     if (apexModel) return apexModel.name;
-    if (modelId.includes("apex") || modelId.includes("kimi")) return "Apex";
+    if (modelId.includes("apex")) return "Apex";
     return modelId;
   }, [apexData]);
 
@@ -616,7 +616,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
                     <Scale size={11} className="text-slate-400" />
                     Standard
                   </div>
-                  <div className="text-[10px] text-slate-500 mt-0.5">OpenRouter — fast, reliable</div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">Fast, reliable responses</div>
                 </button>
                 {canUseTurbo && (
                   <button
@@ -627,7 +627,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
                       <Zap size={11} className="text-purple-500" />
                       Turbo
                     </div>
-                    <div className="text-[10px] text-slate-500 mt-0.5">Gemini Pro — deeper analysis</div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">Deeper, more thorough analysis</div>
                   </button>
                 )}
                 {!canUseTurbo && (
@@ -671,7 +671,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
 
           <span className={`text-[9px] tracking-wide ${currentModeName().color}`}>
             {aiMode === "standard" ? "" :
-              aiMode === "turbo" ? "Deeper analysis with Gemini Pro" :
+              aiMode === "turbo" ? "Deeper analysis mode" :
               `Using ${currentModeName().name}`}
           </span>
         </div>
