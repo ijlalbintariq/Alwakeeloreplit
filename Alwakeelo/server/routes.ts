@@ -2265,8 +2265,8 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
   });
 
   app.get("/api/statute-lookup", async (req, res) => {
-    if (!req.isAuthenticated()) return res.sendStatus(401);
-    const userId = (req.user as any).id;
+    const userId = getUserId(req);
+    if (!userId) return res.sendStatus(401);
     try {
       const name = (req.query.name as string) || "";
       const section = (req.query.section as string) || "";
@@ -2375,8 +2375,8 @@ Instructions:
   // ========== APEX AI MODEL ROUTES ==========
 
   app.get("/api/apex/models", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
-    const userId = (req.user as any).id;
+    const userId = getUserId(req);
+    if (!userId) return res.status(401).json({ message: "Unauthorized" });
     const tier = await storage.getUserTier(userId);
     const available = isApexAvailable();
     const models = available ? getApexModelsForTier(tier) : [];
@@ -2384,8 +2384,8 @@ Instructions:
   });
 
   app.post("/api/apex/chat", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
-    const userId = (req.user as any).id;
+    const userId = getUserId(req);
+    if (!userId) return res.status(401).json({ message: "Unauthorized" });
     const tier = await storage.getUserTier(userId);
 
     if (!isApexAvailable()) {
@@ -2454,18 +2454,18 @@ Instructions:
   // ========== ORGANIZATION / TEAM ROUTES ==========
 
   app.get("/api/org", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
-    const userId = (req.user as any).id;
+    const userId = getUserId(req);
+    if (!userId) return res.status(401).json({ message: "Unauthorized" });
     const org = await storage.getUserOrganization(userId);
     res.json(org || null);
   });
 
   app.post("/api/org", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
-    const userId = (req.user as any).id;
+    const userId = getUserId(req);
+    if (!userId) return res.status(401).json({ message: "Unauthorized" });
     const user = await storage.getUserProfile(userId);
-    if (!user || (user.subscriptionTier !== "enterprise" && !user.isAdmin)) {
-      return res.status(403).json({ message: "Only Enterprise users can create organizations" });
+    if (!user || (user.subscriptionTier !== "pro" && user.subscriptionTier !== "enterprise" && !user.isAdmin)) {
+      return res.status(403).json({ message: "Only Pro and Enterprise users can create organizations" });
     }
     const existing = await storage.getUserOrganization(userId);
     if (existing) return res.status(400).json({ message: "You already belong to an organization" });
@@ -2476,8 +2476,8 @@ Instructions:
   });
 
   app.delete("/api/org/:id", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
-    const userId = (req.user as any).id;
+    const userId = getUserId(req);
+    if (!userId) return res.status(401).json({ message: "Unauthorized" });
     const orgId = parseInt(req.params.id);
     const org = await storage.getOrganization(orgId);
     if (!org || org.ownerId !== userId) return res.status(403).json({ message: "Only the organization owner can delete it" });
@@ -2486,8 +2486,8 @@ Instructions:
   });
 
   app.get("/api/org/:id/members", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
-    const userId = (req.user as any).id;
+    const userId = getUserId(req);
+    if (!userId) return res.status(401).json({ message: "Unauthorized" });
     const orgId = parseInt(req.params.id);
     const isMember = await storage.isOrgMember(orgId, userId);
     if (!isMember) return res.status(403).json({ message: "Not a member of this organization" });
@@ -2496,8 +2496,8 @@ Instructions:
   });
 
   app.post("/api/org/:id/invite", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
-    const userId = (req.user as any).id;
+    const userId = getUserId(req);
+    if (!userId) return res.status(401).json({ message: "Unauthorized" });
     const orgId = parseInt(req.params.id);
     const org = await storage.getOrganization(orgId);
     if (!org) return res.status(404).json({ message: "Organization not found" });
@@ -2509,8 +2509,8 @@ Instructions:
   });
 
   app.get("/api/org/:id/invites", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
-    const userId = (req.user as any).id;
+    const userId = getUserId(req);
+    if (!userId) return res.status(401).json({ message: "Unauthorized" });
     const orgId = parseInt(req.params.id);
     const org = await storage.getOrganization(orgId);
     if (!org || org.ownerId !== userId) return res.status(403).json({ message: "Only the owner can view invites" });
@@ -2519,8 +2519,8 @@ Instructions:
   });
 
   app.delete("/api/org/:orgId/members/:memberId", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
-    const userId = (req.user as any).id;
+    const userId = getUserId(req);
+    if (!userId) return res.status(401).json({ message: "Unauthorized" });
     const orgId = parseInt(req.params.orgId);
     const memberId = req.params.memberId;
     const org = await storage.getOrganization(orgId);
@@ -2531,30 +2531,36 @@ Instructions:
   });
 
   app.get("/api/org/invites/pending", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
-    const user = req.user as any;
-    const invites = await storage.getPendingInvitesForUser(user.email);
+    const userId = getUserId(req);
+    if (!userId) return res.status(401).json({ message: "Unauthorized" });
+    const userProfile = await storage.getUserProfile(userId);
+    if (!userProfile) return res.status(401).json({ message: "Unauthorized" });
+    const invites = await storage.getPendingInvitesForUser(userProfile.email);
     res.json(invites);
   });
 
   app.post("/api/org/invites/:id/accept", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
-    const user = req.user as any;
+    const userId = getUserId(req);
+    if (!userId) return res.status(401).json({ message: "Unauthorized" });
+    const userProfile = await storage.getUserProfile(userId);
+    if (!userProfile) return res.status(401).json({ message: "Unauthorized" });
     const inviteId = parseInt(req.params.id);
-    const pendingInvites = await storage.getPendingInvitesForUser(user.email);
+    const pendingInvites = await storage.getPendingInvitesForUser(userProfile.email);
     const invite = pendingInvites.find((i: any) => i.id === inviteId);
     if (!invite) return res.status(403).json({ message: "This invite does not belong to you" });
-    const existingOrg = await storage.getUserOrganization(user.id);
+    const existingOrg = await storage.getUserOrganization(userId);
     if (existingOrg) return res.status(400).json({ message: "You already belong to an organization" });
-    await storage.acceptOrgInvite(inviteId, user.id);
+    await storage.acceptOrgInvite(inviteId, userId);
     res.json({ message: "Invite accepted" });
   });
 
   app.post("/api/org/invites/:id/decline", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
-    const user = req.user as any;
+    const userId = getUserId(req);
+    if (!userId) return res.status(401).json({ message: "Unauthorized" });
+    const userProfile = await storage.getUserProfile(userId);
+    if (!userProfile) return res.status(401).json({ message: "Unauthorized" });
     const inviteId = parseInt(req.params.id);
-    const pendingInvites = await storage.getPendingInvitesForUser(user.email);
+    const pendingInvites = await storage.getPendingInvitesForUser(userProfile.email);
     const invite = pendingInvites.find((i: any) => i.id === inviteId);
     if (!invite) return res.status(403).json({ message: "This invite does not belong to you" });
     await storage.declineOrgInvite(inviteId);
@@ -2564,8 +2570,8 @@ Instructions:
   // ========== ORG KNOWLEDGE ROUTES ==========
 
   app.get("/api/org/:id/knowledge", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
-    const userId = (req.user as any).id;
+    const userId = getUserId(req);
+    if (!userId) return res.status(401).json({ message: "Unauthorized" });
     const orgId = parseInt(req.params.id);
     const isMember = await storage.isOrgMember(orgId, userId);
     if (!isMember) return res.status(403).json({ message: "Not a member" });
@@ -2576,8 +2582,8 @@ Instructions:
   const orgKnowledgeUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
 
   app.post("/api/org/:id/knowledge", orgKnowledgeUpload.single("file"), async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
-    const userId = (req.user as any).id;
+    const userId = getUserId(req);
+    if (!userId) return res.status(401).json({ message: "Unauthorized" });
     const orgId = parseInt(req.params.id);
     const isMember = await storage.isOrgMember(orgId, userId);
     if (!isMember) return res.status(403).json({ message: "Not a member" });
@@ -2620,8 +2626,8 @@ Instructions:
   });
 
   app.delete("/api/org/:orgId/knowledge/:docId", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
-    const userId = (req.user as any).id;
+    const userId = getUserId(req);
+    if (!userId) return res.status(401).json({ message: "Unauthorized" });
     const orgId = parseInt(req.params.orgId);
     const docId = parseInt(req.params.docId);
     const org = await storage.getOrganization(orgId);

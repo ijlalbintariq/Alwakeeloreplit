@@ -179,9 +179,9 @@ export default function OrganizationPage() {
   }
 
   const isOwner = org && org.ownerId === user?.id;
-  const isEnterprise = user?.subscriptionTier === "enterprise" || user?.isAdmin;
+  const canCreateOrg = user?.subscriptionTier === "pro" || user?.subscriptionTier === "enterprise" || user?.isAdmin;
 
-  if (!org && !isEnterprise) {
+  if (!org && !canCreateOrg) {
     return (
       <div className="max-w-2xl mx-auto p-6 space-y-6">
         <Card className="border-amber-500/20 bg-zinc-900">
@@ -191,7 +191,7 @@ export default function OrganizationPage() {
               Organization
             </CardTitle>
             <CardDescription>
-              Organization features are available for Enterprise subscribers.
+              Organization features are available for Pro and Enterprise subscribers.
               Upgrade your plan to create an organization with team collaboration and shared knowledge base.
             </CardDescription>
           </CardHeader>
