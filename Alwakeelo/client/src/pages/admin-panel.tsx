@@ -720,7 +720,7 @@ function CaseLawSection() {
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [showBulkUpload, setShowBulkUpload] = useState(false);
-  const [extractedCases, setExtractedCases] = useState<Array<{ citation: string; court: string; title: string; summary: string; keywords: string[] }>>([]);
+  const [extractedCases, setExtractedCases] = useState<Array<{ citation: string; court: string; title: string; summary: string; keywords: string[]; _sourceDocId?: number; _sourceFilename?: string }>>([]);
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractProgress, setExtractProgress] = useState({ current: 0, total: 0, currentFile: "" });
   const [isAutoScanning, setIsAutoScanning] = useState(false);
@@ -771,12 +771,32 @@ function CaseLawSection() {
 
   const saveBulkMutation = useMutation({
     mutationFn: async (entries: typeof extractedCases) => {
-      const res = await apiRequest("POST", "/api/admin/case-law/bulk", { entries });
-      return res.json();
+      const grouped = new Map<number | "none", typeof entries>();
+      for (const e of entries) {
+        const key = e._sourceDocId || "none";
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key)!.push(e);
+      }
+      let totalInserted = 0;
+      const allErrors: string[] = [];
+      for (const [key, group] of grouped) {
+        const body: any = { entries: group };
+        if (key !== "none") {
+          body.sourceDocId = key;
+          body.sourceFilename = group[0]._sourceFilename || "";
+        }
+        const res = await apiRequest("POST", "/api/admin/case-law/bulk", body);
+        const data = await res.json();
+        totalInserted += data.inserted || 0;
+        if (data.errors) allErrors.push(...data.errors);
+      }
+      return { inserted: totalInserted, errors: allErrors };
     },
     onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/case-law"] });
-      toast({ title: `${data.inserted} case law entries saved to database${data.errors?.length ? `, ${data.errors.length} skipped` : ""}` });
+      const hasSource = extractedCases.some(e => e._sourceDocId);
+      const docMsg = hasSource ? " (linked to source document)" : "";
+      toast({ title: `${data.inserted} case law entries saved to database${data.errors?.length ? `, ${data.errors.length} skipped` : ""}${docMsg}` });
       setExtractedCases([]);
       setShowBulkUpload(false);
     },
@@ -790,7 +810,7 @@ function CaseLawSection() {
     setExtractedCases([]);
     setExtractProgress({ current: 0, total: files.length, currentFile: "" });
 
-    const allCases: Array<{ citation: string; court: string; title: string; summary: string; keywords: string[] }> = [];
+    const allCases: typeof extractedCases = [];
     const failedFiles: string[] = [];
 
     for (let i = 0; i < files.length; i++) {
@@ -810,7 +830,13 @@ function CaseLawSection() {
         }
         const data = await res.json();
         if (data.cases && data.cases.length > 0) {
-          const validCases = data.cases.filter((c: any) => c.citation && c.title);
+          const validCases = data.cases
+            .filter((c: any) => c.citation && c.title)
+            .map((c: any) => ({
+              ...c,
+              _sourceDocId: data.savedDocId || undefined,
+              _sourceFilename: data.savedFilename || file.name,
+            }));
           allCases.push(...validCases);
         }
       } catch {
@@ -1025,7 +1051,12 @@ function CaseLawSection() {
             {extractedCases.length > 0 && (
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="text-xs text-slate-300 font-bold">{extractedCases.length} cases extracted — review and save</span>
+                  <div>
+                    <span className="text-xs text-slate-300 font-bold">{extractedCases.length} cases extracted — review and save</span>
+                    {extractedCases.some(e => e._sourceDocId) && (
+                      <span className="block text-[10px] text-emerald-400 mt-0.5">Document saved to Knowledge Base — cases will be linked for document preview</span>
+                    )}
+                  </div>
                   <Button
                     onClick={() => saveBulkMutation.mutate(extractedCases)}
                     disabled={saveBulkMutation.isPending}

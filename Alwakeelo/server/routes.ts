@@ -1812,12 +1812,16 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
   app.post("/api/admin/case-law/bulk", async (req, res) => {
     if (!(await isAdmin(req, res))) return;
     try {
-      const { entries } = req.body as { entries: Array<{ citation: string; court: string; title: string; summary: string; keywords: string | string[] }> };
+      const { entries, sourceDocId, sourceFilename } = req.body as {
+        entries: Array<{ citation: string; court: string; title: string; summary: string; keywords: string | string[] }>;
+        sourceDocId?: number;
+        sourceFilename?: string;
+      };
       if (!Array.isArray(entries) || entries.length === 0) {
         return res.status(400).json({ message: "Entries array is required" });
       }
       const errors: string[] = [];
-      const valid: Array<{ citation: string; court: string; title: string; summary: string; keywords: string[] }> = [];
+      const valid: Array<{ citation: string; court: string; title: string; summary: string; keywords: string[]; sourceDocId?: number; sourceType?: string; sourceFilename?: string }> = [];
       for (let i = 0; i < entries.length; i++) {
         const e = entries[i];
         if (!e.citation || !e.title) {
@@ -1825,7 +1829,13 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
           continue;
         }
         const kw = Array.isArray(e.keywords) ? e.keywords : (typeof e.keywords === "string" ? e.keywords.split(",").map((k: string) => k.trim()).filter(Boolean) : []);
-        valid.push({ citation: e.citation.trim(), court: (e.court || "").trim(), title: e.title.trim(), summary: (e.summary || "").trim(), keywords: kw });
+        const entry: any = { citation: e.citation.trim(), court: (e.court || "").trim(), title: e.title.trim(), summary: (e.summary || "").trim(), keywords: kw };
+        if (sourceDocId) {
+          entry.sourceDocId = sourceDocId;
+          entry.sourceType = "admin";
+          entry.sourceFilename = sourceFilename || "";
+        }
+        valid.push(entry);
       }
       const created = valid.length > 0 ? await storage.bulkCreateCaseLaw(valid) : [];
       res.status(201).json({ inserted: created.length, errors });
@@ -1896,11 +1906,23 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
               keywords: Array.isArray(c.keywords) ? c.keywords : (typeof c.keywords === "string" ? c.keywords.split(",").map((k: string) => k.trim()).filter(Boolean) : (Array.isArray(c.tags) ? c.tags : [])),
             }));
             if (mapped.length > 0) {
+              const uid = getUserId(req)!;
+              let jsonDocId: number | null = null;
+              try {
+                const docTitle = file.originalname.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "Uploaded Case Law Document";
+                const savedDoc = await storage.addAdminKnowledge({ title: docTitle, filename: file.originalname, content: rawJson, category: "case-law", uploadedBy: uid });
+                jsonDocId = savedDoc.id;
+                console.log(`[Case Law Extract] Saved JSON document as admin_knowledge id=${jsonDocId}`);
+              } catch (saveErr) {
+                console.error("[Case Law Extract] Failed to save JSON document:", saveErr);
+              }
               return res.json({
                 extracted: mapped.length,
                 truncated: false,
                 originalLength: rawJson.length,
                 cases: mapped,
+                savedDocId: jsonDocId,
+                savedFilename: file.originalname,
               });
             }
           }
@@ -1934,7 +1956,17 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
               }
             }
             if (entries.length > 0) {
-              return res.json({ extracted: entries.length, truncated: false, originalLength: rawCsv.length, cases: entries });
+              const uid = getUserId(req)!;
+              let csvDocId: number | null = null;
+              try {
+                const docTitle = file.originalname.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "Uploaded Case Law Document";
+                const savedDoc = await storage.addAdminKnowledge({ title: docTitle, filename: file.originalname, content: rawCsv, category: "case-law", uploadedBy: uid });
+                csvDocId = savedDoc.id;
+                console.log(`[Case Law Extract] Saved CSV document as admin_knowledge id=${csvDocId}`);
+              } catch (saveErr) {
+                console.error("[Case Law Extract] Failed to save CSV document:", saveErr);
+              }
+              return res.json({ extracted: entries.length, truncated: false, originalLength: rawCsv.length, cases: entries, savedDocId: csvDocId, savedFilename: file.originalname });
             }
           }
         }
@@ -1947,6 +1979,25 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
         return res.status(400).json({ message: "Document appears empty or too short to extract case law from." });
       }
 
+      const userId = getUserId(req)!;
+      let savedDocId: number | null = null;
+      let savedFilename = file.originalname;
+      try {
+        const docTitle = file.originalname.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "Uploaded Case Law Document";
+        const savedDoc = await storage.addAdminKnowledge({
+          title: docTitle,
+          filename: file.originalname,
+          content,
+          category: "case-law",
+          uploadedBy: userId,
+        });
+        savedDocId = savedDoc.id;
+        console.log(`[Case Law Extract] Saved document as admin_knowledge id=${savedDocId}: "${docTitle}"`);
+        queueAutoExtraction(savedDocId, "admin", file.originalname, content);
+      } catch (saveErr) {
+        console.error("[Case Law Extract] Failed to save document to knowledge base:", saveErr);
+      }
+
       const extracted = nlpExtractCases(content);
       const validCases = extracted.filter(c => c.citation && c.title);
 
@@ -1955,6 +2006,8 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
         truncated: false,
         originalLength: content.length,
         cases: validCases,
+        savedDocId,
+        savedFilename,
       });
     } catch (err) {
       console.error("Error extracting case law:", err);
