@@ -1653,7 +1653,7 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
         return res.status(400).json({ message: "File(s) or content is required" });
       }
 
-      const allowedExts = [".txt", ".json", ".csv", ".pdf"];
+      const allowedExts = [".txt", ".json", ".csv", ".pdf", ".doc", ".docx"];
       const results: any[] = [];
       const errors: string[] = [];
 
@@ -1661,7 +1661,7 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
         for (const file of files) {
           const ext = file.originalname.substring(file.originalname.lastIndexOf(".")).toLowerCase();
           if (!allowedExts.includes(ext)) {
-            errors.push(`${file.originalname}: unsupported format (use .txt, .json, .csv, or .pdf)`);
+            errors.push(`${file.originalname}: unsupported format (use .txt, .json, .csv, .pdf, or .docx)`);
             continue;
           }
 
@@ -1678,6 +1678,19 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
             }
             if (!content) {
               errors.push(`${file.originalname}: could not extract text (may be scanned/image PDF)`);
+              continue;
+            }
+          } else if (ext === ".doc" || ext === ".docx") {
+            try {
+              const result = await mammoth.extractRawText({ buffer: file.buffer });
+              content = stripNullBytes((result.value || "").trim());
+              console.log(`[Knowledge Upload] Extracted ${content.length} chars from ${file.originalname}`);
+            } catch (docErr: any) {
+              console.error(`[Knowledge Upload] DOCX parse error for ${file.originalname}:`, docErr?.message || docErr);
+              content = "";
+            }
+            if (!content) {
+              errors.push(`${file.originalname}: could not extract text from document`);
               continue;
             }
           } else {
