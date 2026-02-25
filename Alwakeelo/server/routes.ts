@@ -785,6 +785,83 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/case-law/lookup", async (req, res) => {
+    try {
+      const citation = (req.query.citation as string) || "";
+      if (!citation) return res.status(400).json({ message: "Citation required" });
+      const entry = await storage.getCaseLawByCitation(citation);
+      if (!entry) return res.json({ found: false });
+      res.json({
+        found: true,
+        id: entry.id,
+        citation: entry.citation,
+        court: entry.court,
+        title: entry.title,
+        summary: entry.summary,
+        hasSource: !!(entry.sourceDocId && entry.sourceType),
+        sourceType: entry.sourceType,
+        sourceFilename: entry.sourceFilename,
+      });
+    } catch (err) {
+      console.error("Error looking up case law:", err);
+      res.status(500).json({ message: "Failed to lookup case law" });
+    }
+  });
+
+  app.get("/api/case-law/:id/source", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      if (isNaN(id)) return res.status(400).json({ message: "Invalid ID" });
+
+      const entry = await storage.getCaseLawById(id);
+      if (!entry) return res.status(404).json({ found: false, message: "Case law entry not found" });
+      if (!entry.sourceDocId || !entry.sourceType) {
+        return res.json({ found: false, message: "No source document linked to this case law entry" });
+      }
+
+      let title = "";
+      let content = "";
+      let filename = "";
+
+      if (entry.sourceType === "github") {
+        const docs = await storage.getAllGithubKnowledge();
+        const doc = docs.find(d => d.id === entry.sourceDocId);
+        if (doc) { title = doc.title; content = doc.content; filename = doc.filename; }
+      } else if (entry.sourceType === "admin") {
+        const docs = await storage.getAllAdminKnowledge();
+        const doc = docs.find(d => d.id === entry.sourceDocId);
+        if (doc) { title = doc.title; content = doc.content; filename = doc.filename; }
+      } else if (entry.sourceType === "statute") {
+        const docs = await storage.getAllStatuteDocuments();
+        const doc = docs.find(d => d.id === entry.sourceDocId);
+        if (doc) { title = doc.title; content = doc.content; filename = doc.filename; }
+      } else if (entry.sourceType === "user") {
+        const userId = (req as any).session?.userId;
+        if (userId) {
+          const docs = await storage.getAllDocuments();
+          const doc = docs.find(d => d.id === entry.sourceDocId && d.userId === userId);
+          if (doc) { title = doc.title || ""; content = doc.content || ""; filename = doc.title || ""; }
+        }
+      }
+
+      if (!content) {
+        return res.json({ found: false, message: "Source document no longer available" });
+      }
+
+      res.json({
+        found: true,
+        title,
+        content,
+        filename,
+        sourceType: entry.sourceType,
+        citation: entry.citation,
+      });
+    } catch (err) {
+      console.error("Error fetching case law source:", err);
+      res.status(500).json({ message: "Failed to fetch source document" });
+    }
+  });
+
   app.get(api.usage.get.path, async (req, res) => {
     const userId = getUserId(req);
     if (!userId) return res.sendStatus(401);
@@ -1641,7 +1718,11 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
           });
           results.push(doc);
           if (content.length > 200) {
-            queueAutoExtraction(content, `admin-knowledge:${file.originalname}`);
+            queueAutoExtraction(content, `admin-knowledge:${file.originalname}`, {
+              sourceDocId: doc.id,
+              sourceType: "admin",
+              sourceFilename: file.originalname,
+            });
           }
         }
       } else {
@@ -1656,7 +1737,11 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
         });
         results.push(doc);
         if (content.length > 200) {
-          queueAutoExtraction(content, `admin-knowledge:${filename}`);
+          queueAutoExtraction(content, `admin-knowledge:${filename}`, {
+            sourceDocId: doc.id,
+            sourceType: "admin",
+            sourceFilename: filename,
+          });
         }
       }
 
@@ -1962,7 +2047,11 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
         });
         results.push(doc);
         if (content.length > 200) {
-          queueAutoExtraction(content, `statute:${file.originalname}`);
+          queueAutoExtraction(content, `statute:${file.originalname}`, {
+            sourceDocId: doc.id,
+            sourceType: "statute",
+            sourceFilename: file.originalname,
+          });
         }
       }
 

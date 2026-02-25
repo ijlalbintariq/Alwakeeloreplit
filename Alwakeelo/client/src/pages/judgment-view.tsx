@@ -149,6 +149,10 @@ export default function JudgmentViewPage() {
   const [isChatLoading, setIsChatLoading] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [sourceDocData, setSourceDocData] = useState<{ found: boolean; id?: number; hasSource?: boolean; sourceType?: string; sourceFilename?: string } | null>(null);
+  const [sourceContent, setSourceContent] = useState<{ found: boolean; title?: string; content?: string; filename?: string; sourceType?: string } | null>(null);
+  const [isLoadingSourceContent, setIsLoadingSourceContent] = useState(false);
+  const [showSourceDoc, setShowSourceDoc] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -158,7 +162,34 @@ export default function JudgmentViewPage() {
     }
     loadSummary();
     checkIfSaved();
+    checkSourceDocument();
   }, []);
+
+  async function checkSourceDocument() {
+    if (!judgment) return;
+    try {
+      const params = new URLSearchParams({ citation: judgment.citation });
+      const res = await fetch(`/api/case-law/lookup?${params}`, { credentials: "include" });
+      if (res.ok) {
+        const data = await res.json();
+        setSourceDocData(data);
+      }
+    } catch {}
+  }
+
+  async function loadSourceContent() {
+    if (!sourceDocData?.id || !sourceDocData.hasSource) return;
+    setIsLoadingSourceContent(true);
+    setShowSourceDoc(true);
+    try {
+      const res = await fetch(`/api/case-law/${sourceDocData.id}/source`, { credentials: "include" });
+      if (res.ok) {
+        const data = await res.json();
+        setSourceContent(data);
+      }
+    } catch {}
+    setIsLoadingSourceContent(false);
+  }
 
   async function checkIfSaved() {
     if (!judgment) return;
@@ -426,6 +457,62 @@ export default function JudgmentViewPage() {
                         </pre>
                       </div>
                     )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {sourceDocData?.found && sourceDocData.hasSource && (
+              <div className="mt-8">
+                {!showSourceDoc ? (
+                  <button
+                    onClick={loadSourceContent}
+                    className="inline-flex items-center gap-2 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-black uppercase tracking-widest py-3 px-5 rounded-xl hover:bg-emerald-500/20 transition-all"
+                  >
+                    <FileText size={14} />
+                    View Source Document
+                    {sourceDocData.sourceFilename && (
+                      <span className="text-emerald-500/50 ml-1 normal-case font-normal">
+                        ({sourceDocData.sourceFilename})
+                      </span>
+                    )}
+                  </button>
+                ) : isLoadingSourceContent ? (
+                  <div className="flex items-center gap-2 text-slate-400 text-sm py-8">
+                    <Loader2 size={16} className="animate-spin" />
+                    Loading source document...
+                  </div>
+                ) : sourceContent?.found ? (
+                  <div>
+                    <div className="flex items-center justify-between mb-4">
+                      <div className="flex items-center gap-3">
+                        <div className="p-2 bg-emerald-500/10 text-emerald-400 rounded-xl">
+                          <FileText size={16} />
+                        </div>
+                        <div>
+                          <h3 className="text-[10px] font-black uppercase tracking-widest text-emerald-400">Source Document</h3>
+                          <p className="text-sm font-semibold text-white mt-0.5">{sourceContent.title}</p>
+                          {sourceContent.filename && (
+                            <p className="text-[10px] text-slate-500">{sourceContent.filename}</p>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => setShowSourceDoc(false)}
+                        className="text-[10px] font-black uppercase tracking-widest text-slate-500 hover:text-white transition-colors"
+                      >
+                        Hide
+                      </button>
+                    </div>
+                    <div className="p-6 md:p-8 bg-slate-900/50 border border-slate-800 rounded-2xl max-h-[600px] overflow-y-auto">
+                      <pre className="whitespace-pre-wrap text-xs leading-relaxed text-slate-400 font-mono">
+                        {sourceContent.content}
+                      </pre>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-center py-4 text-slate-500 text-sm">
+                    Source document is no longer available.
                   </div>
                 )}
               </div>

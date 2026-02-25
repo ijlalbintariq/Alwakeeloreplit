@@ -39,7 +39,9 @@ The project uses a three-directory monorepo pattern:
 - **Conversation Sharing**: Threads have optional `shareToken` column. POST `/api/threads/:id/share` generates a 32-char hex token. GET `/api/shared/:token` returns public conversation data (no auth required)
 - **Reference Cards**: AI responses include a ```references JSON block with structured law/judgment references. Frontend parses via `parseReferences()` in `client/src/components/reference-cards.tsx`
 - **GitHub Knowledge Sync**: `server/github-sync.ts` fetches .txt legal documents from the GitHub repo `ijlalbintariq/law` at startup and stores them in the `github_knowledge` table. Used as context for AI responses
-- **Auto Case Law Extraction**: `server/auto-extract-caselaw.ts` uses Gemini to extract structured case law entries from synced legal documents and stores them in the `case_law` table
+- **Apex AI (Kimi K2.5)**: Alternative AI engine via Moonshot API (`server/apex-ai.ts`). Branded models: Apex (Pro tier, instant mode), Apex Pro (Enterprise, thinking mode), Apex Agent (Enterprise, agent mode). Frontend model selector in chat page with emerald green theme. Requires `MOONSHOT_API_KEY`
+- **Auto Case Law Extraction**: `server/auto-extract-caselaw.ts` uses NLP regex-based extraction of structured case law entries from synced legal documents and stores them in the `case_law` table. Tracks source document via `sourceDocId`, `sourceType`, `sourceFilename` columns
+- **Case Law Source Linking**: Case law entries link back to their source documents (github/admin/statute/user). API endpoints: `GET /api/case-law/lookup?citation=...` and `GET /api/case-law/:id/source`. Frontend: judgment reference popups in chat show "View Source Document" button; judgment-view page shows source document section
 - **File Upload**: Multer for file handling. PDF text extraction via `unpdf`, DOCX via `mammoth`
 - **Admin Features**: Admin panel with user management, system stats, knowledge document management, cost analytics. First-user admin claim via `/api/admin/setup`
 - **Dev Server**: Vite dev server integrated as middleware in development mode (via `server/vite.ts`). In production, static files served from `dist/public`
@@ -59,7 +61,7 @@ The project uses a three-directory monorepo pattern:
   - `bookmarks` — Saved legal advice/drafts/contracts by users
   - `search_history` — User search queries (judgment/statute/chat/draft/contract types)
   - `statutes` — Pakistani statutes database (PPC, CrPC, CPC sections)
-  - `case_law` — Pakistani case law database (citations, courts, summaries, keywords)
+  - `case_law` — Pakistani case law database (citations, courts, summaries, keywords, sourceDocId, sourceType, sourceFilename)
   - `github_knowledge` — Synced legal documents from GitHub repository (auto-populated on startup)
   - `query_cache` — Cached AI query results for performance
   - `usage_tracking` — Per-user API usage tracking with cost estimation
@@ -75,11 +77,13 @@ The project uses a three-directory monorepo pattern:
 - `RESEND_API_KEY` — Resend email API key (optional, for password reset emails)
 - `FROM_EMAIL` — Sender email for password reset (optional, defaults to Resend sandbox)
 - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` — Google OAuth credentials (optional, for Google sign-in)
+- `MOONSHOT_API_KEY` — Moonshot API key for Apex AI (Kimi K2.5) models (optional, for Pro/Enterprise users)
 
 ### Third-Party Services
 - **Google Gemini AI** (`@google/genai`) — Primary AI engine for legal chat, document drafting, judgment search, statute analysis, and auto case law extraction. Models: `gemini-3-flash-preview` (standard), `gemini-3-pro-preview` (turbo/pro)
 - **GitHub API** — Public API used to fetch legal documents from `ijlalbintariq/law` repository for knowledge base sync (no auth required)
 - **Resend** — Email delivery service for password reset emails (optional)
+- **Moonshot AI (Kimi K2.5)** — Alternative AI engine for Apex-branded models via OpenAI-compatible API at `api.moonshot.ai/v1`. Requires `MOONSHOT_API_KEY`
 - **Google OAuth** — Optional social login via Passport.js
 
 ### Key NPM Packages

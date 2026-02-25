@@ -66,6 +66,9 @@ export const caseLaw = pgTable("case_law", {
   title: text("title").notNull(),
   summary: text("summary").notNull(),
   keywords: text("keywords").array().notNull(),
+  sourceDocId: integer("source_doc_id"),
+  sourceType: text("source_type"),
+  sourceFilename: text("source_filename"),
 });
 
 export const queryCache = pgTable("query_cache", {

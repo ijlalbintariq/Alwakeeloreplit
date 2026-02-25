@@ -10,7 +10,15 @@ interface ExtractedCase {
   keywords: string[];
 }
 
-let extractionQueue: Array<{ text: string; source: string }> = [];
+interface QueueItem {
+  text: string;
+  source: string;
+  sourceDocId?: number;
+  sourceType?: string;
+  sourceFilename?: string;
+}
+
+let extractionQueue: QueueItem[] = [];
 let isProcessing = false;
 const knownCitations = new Set<string>();
 let knownCitationsLoaded = false;
@@ -259,13 +267,13 @@ async function loadKnownCitations(): Promise<void> {
   }
 }
 
-export function queueAutoExtraction(text: string, source: string): void {
+export function queueAutoExtraction(text: string, source: string, opts?: { sourceDocId?: number; sourceType?: string; sourceFilename?: string }): void {
   if (!text || text.length < 100) return;
   if (extractionQueue.length >= MAX_QUEUE_SIZE) {
     console.log(`[Auto-Extract] Queue full (${MAX_QUEUE_SIZE}), skipping: ${source}`);
     return;
   }
-  extractionQueue.push({ text, source });
+  extractionQueue.push({ text, source, ...opts });
   if (!isProcessing) {
     processQueue();
   }
@@ -279,13 +287,13 @@ async function processQueue(): Promise<void> {
 
   while (extractionQueue.length > 0) {
     const item = extractionQueue.shift()!;
-    await extractAndSave(item.text, item.source);
+    await extractAndSave(item.text, item.source, item.sourceDocId, item.sourceType, item.sourceFilename);
   }
 
   isProcessing = false;
 }
 
-async function extractAndSave(text: string, source: string): Promise<void> {
+async function extractAndSave(text: string, source: string, sourceDocId?: number, sourceType?: string, sourceFilename?: string): Promise<void> {
   try {
     const extracted = nlpExtractCases(text);
 
@@ -312,6 +320,9 @@ async function extractAndSave(text: string, source: string): Promise<void> {
       title: c.title.trim(),
       summary: (c.summary || "").trim(),
       keywords: Array.isArray(c.keywords) ? c.keywords : [],
+      sourceDocId: sourceDocId || null,
+      sourceType: sourceType || null,
+      sourceFilename: sourceFilename || null,
     }));
 
     await storage.bulkCreateCaseLaw(entries);
@@ -331,7 +342,11 @@ export async function extractFromAllExistingSources(): Promise<void> {
     let githubQueued = 0;
     for (const doc of allGithubDocs) {
       if (doc.content && doc.content.length > 200) {
-        queueAutoExtraction(doc.content, `github:${doc.filename}`);
+        queueAutoExtraction(doc.content, `github:${doc.filename}`, {
+          sourceDocId: doc.id,
+          sourceType: "github",
+          sourceFilename: doc.filename,
+        });
         githubQueued++;
       }
     }
@@ -341,7 +356,11 @@ export async function extractFromAllExistingSources(): Promise<void> {
     let adminQueued = 0;
     for (const doc of adminDocs) {
       if (doc.content && doc.content.length > 200) {
-        queueAutoExtraction(doc.content, `admin:${doc.filename}`);
+        queueAutoExtraction(doc.content, `admin:${doc.filename}`, {
+          sourceDocId: doc.id,
+          sourceType: "admin",
+          sourceFilename: doc.filename,
+        });
         adminQueued++;
       }
     }
@@ -351,7 +370,11 @@ export async function extractFromAllExistingSources(): Promise<void> {
     let statuteQueued = 0;
     for (const doc of statuteDocs) {
       if (doc.content && doc.content.length > 200) {
-        queueAutoExtraction(doc.content, `statute:${doc.filename}`);
+        queueAutoExtraction(doc.content, `statute:${doc.filename}`, {
+          sourceDocId: doc.id,
+          sourceType: "statute",
+          sourceFilename: doc.filename,
+        });
         statuteQueued++;
       }
     }
@@ -361,7 +384,11 @@ export async function extractFromAllExistingSources(): Promise<void> {
     let userQueued = 0;
     for (const doc of userDocs) {
       if (doc.content && doc.content.length > 200) {
-        queueAutoExtraction(doc.content, `user:${doc.title}`);
+        queueAutoExtraction(doc.content, `user:${doc.title}`, {
+          sourceDocId: doc.id,
+          sourceType: "user",
+          sourceFilename: doc.title || undefined,
+        });
         userQueued++;
       }
     }

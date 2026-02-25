@@ -51,6 +51,8 @@ export interface IStorage {
 
   searchCaseLaw(query: string, limit?: number): Promise<CaseLaw[]>;
   getAllCaseLaw(): Promise<CaseLaw[]>;
+  getCaseLawById(id: number): Promise<CaseLaw | undefined>;
+  getCaseLawByCitation(citation: string): Promise<CaseLaw | undefined>;
   getCaseLawCitations(): Promise<string[]>;
   createCaseLaw(entry: InsertCaseLaw): Promise<CaseLaw>;
   updateCaseLaw(id: number, entry: Partial<InsertCaseLaw>): Promise<CaseLaw | undefined>;
@@ -247,6 +249,16 @@ export class DatabaseStorage implements IStorage {
 
   async getAllCaseLaw(): Promise<CaseLaw[]> {
     return await db.select().from(caseLaw);
+  }
+
+  async getCaseLawById(id: number): Promise<CaseLaw | undefined> {
+    const [row] = await db.select().from(caseLaw).where(eq(caseLaw.id, id));
+    return row;
+  }
+
+  async getCaseLawByCitation(citation: string): Promise<CaseLaw | undefined> {
+    const [row] = await db.select().from(caseLaw).where(ilike(caseLaw.citation, `%${citation}%`)).limit(1);
+    return row;
   }
 
   async getCaseLawCitations(): Promise<string[]> {
