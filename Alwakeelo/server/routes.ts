@@ -15,6 +15,7 @@ import multer from "multer";
 import { extractText } from "unpdf";
 import mammoth from "mammoth";
 import { isApexAvailable, getApexModelsForTier, chatWithApex, type ApexModel } from "./apex-ai";
+import { chatWithOpenRouter, streamWithOpenRouter, isOpenRouterAvailable, getOpenRouterModelName } from "./openrouter";
 
 let _ai: GoogleGenAI | null = null;
 function getAI(): GoogleGenAI {
@@ -40,6 +41,7 @@ const TOKEN_LIMITS = {
 const COST_PER_1K_TOKENS: Record<string, { input: number; output: number }> = {
   "gemini-3-flash-preview": { input: 0.00015, output: 0.0006 },
   "gemini-3-pro-preview": { input: 0.00125, output: 0.005 },
+  "google/gemini-2.0-flash-001": { input: 0.0001, output: 0.0004 },
 };
 
 function estimateTokens(text: string): number {
@@ -51,6 +53,34 @@ function estimateCost(model: string, inputText: string, outputText: string): num
   const inputTokens = estimateTokens(inputText);
   const outputTokens = estimateTokens(outputText);
   return (inputTokens / 1000) * rates.input + (outputTokens / 1000) * rates.output;
+}
+
+async function callStandardAI(systemPrompt: string, contents: Array<{ role: string; parts: Array<{ text: string }> }>, maxTokens: number): Promise<{ text: string; model: string }> {
+  if (isOpenRouterAvailable()) {
+    try {
+      const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+        { role: "system", content: systemPrompt },
+        ...contents.map(c => ({
+          role: (c.role === "model" ? "assistant" : "user") as "user" | "assistant",
+          content: c.parts.map(p => p.text).join("\n"),
+        })),
+      ];
+      const result = await chatWithOpenRouter({ messages, maxTokens });
+      return { text: result.content, model: result.model };
+    } catch (orErr) {
+      console.error("[OpenRouter] Error, falling back to Gemini flash:", orErr instanceof Error ? orErr.message : orErr);
+    }
+  }
+  const completion = await getAI().models.generateContent({
+    model: "gemini-3-flash-preview",
+    contents,
+    config: { maxOutputTokens: maxTokens, systemInstruction: systemPrompt },
+  });
+  return { text: completion.text || "I apologize, I could not generate a response.", model: "gemini-3-flash-preview" };
+}
+
+async function callStandardAISimple(systemPrompt: string, userText: string, maxTokens: number): Promise<{ text: string; model: string }> {
+  return callStandardAI(systemPrompt, [{ role: "user", parts: [{ text: userText }] }], maxTokens);
 }
 
 const userLastRequest = new Map<string, number>();
@@ -430,25 +460,17 @@ export async function registerRoutes(
       });
 
       const knowledgeContext = await gatherKnowledgeContext(firstMessage, userId);
-      const model = "gemini-3-flash-preview";
       const systemPromptFull = getLegalSystemPrompt() + knowledgeContext;
 
+      let usedModel = "";
       const { content: aiResponse, fromCache } = await getCachedOrCall("chat", firstMessage, async () => {
-        const completion = await getAI().models.generateContent({
-          model,
-          contents: [
-            { role: "user", parts: [{ text: firstMessage }] },
-          ],
-          config: {
-            maxOutputTokens: TOKEN_LIMITS.chat,
-            systemInstruction: systemPromptFull,
-          },
-        });
-        return completion.text || "I apologize, I could not generate a response.";
+        const result = await callStandardAISimple(systemPromptFull, firstMessage, TOKEN_LIMITS.chat);
+        usedModel = result.model;
+        return result.text;
       });
 
       if (!fromCache) {
-        await logUsageCost(userId, "chat", model, systemPromptFull + firstMessage, aiResponse);
+        await logUsageCost(userId, "chat", usedModel || getOpenRouterModelName(), systemPromptFull + firstMessage, aiResponse);
       }
 
       await storage.createMessage({
@@ -603,21 +625,13 @@ export async function registerRoutes(
       }));
 
       const knowledgeContext = await gatherKnowledgeContext(message, userId);
-      const model = "gemini-3-flash-preview";
       const systemPromptFull = getLegalSystemPrompt() + knowledgeContext;
 
-      const completion = await getAI().models.generateContent({
-        model,
-        contents: geminiContents,
-        config: {
-          maxOutputTokens: TOKEN_LIMITS.chat,
-          systemInstruction: systemPromptFull,
-        },
-      });
+      const result = await callStandardAI(systemPromptFull, geminiContents, TOKEN_LIMITS.chat);
 
-      const aiResponse = completion.text || "I apologize, I could not generate a response.";
+      const aiResponse = result.text;
       const inputText = systemPromptFull + history.map(m => m.content).join(" ");
-      await logUsageCost(userId, "chat", model, inputText, aiResponse);
+      await logUsageCost(userId, "chat", result.model, inputText, aiResponse);
 
       const savedAiMessage = await storage.createMessage({
         threadId,
@@ -992,7 +1006,8 @@ export async function registerRoutes(
       if (attachmentContext) {
         systemPrompt += `\n\nATTACHED DOCUMENTS FROM USER:\nThe user has attached the following documents for your reference. Analyze them carefully and use them to inform your response.${attachmentContext}`;
       }
-      let usedModel = (canUseTurbo || isEnterprise) ? "gemini-3-pro-preview" : "gemini-3-flash-preview";
+      const useGeminiTurbo = canUseTurbo || isEnterprise;
+      let usedModel = useGeminiTurbo ? "gemini-3-pro-preview" : getOpenRouterModelName();
       const featureKey = (type === "draft" || type === "contract-drafting") ? type : "chat";
       const tokenLimit = TOKEN_LIMITS[featureKey as keyof typeof TOKEN_LIMITS] || TOKEN_LIMITS.chat;
       const systemPromptFull = systemPrompt + knowledgeContext;
@@ -1018,41 +1033,57 @@ export async function registerRoutes(
 
         let fullContent = "";
         try {
-          const streamResponse = await getAI().models.generateContentStream({
-            model: usedModel,
-            contents: geminiContents,
-            config: {
-              maxOutputTokens: tokenLimit,
-              systemInstruction: systemPromptFull,
-            },
-          });
-
-          for await (const chunk of streamResponse) {
-            const text = chunk.text || "";
-            if (text) {
+          if (useGeminiTurbo) {
+            const streamResponse = await getAI().models.generateContentStream({
+              model: usedModel,
+              contents: geminiContents,
+              config: { maxOutputTokens: tokenLimit, systemInstruction: systemPromptFull },
+            });
+            for await (const chunk of streamResponse) {
+              const text = chunk.text || "";
+              if (text) { fullContent += text; res.write(`data: ${JSON.stringify({ text })}\n\n`); }
+            }
+          } else {
+            const orMessages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+              { role: "system", content: systemPromptFull },
+              ...geminiContents.map(c => ({
+                role: (c.role === "model" ? "assistant" : "user") as "user" | "assistant",
+                content: c.parts.map(p => p.text).join("\n"),
+              })),
+            ];
+            for await (const text of streamWithOpenRouter({ messages: orMessages, maxTokens: tokenLimit })) {
               fullContent += text;
               res.write(`data: ${JSON.stringify({ text })}\n\n`);
             }
           }
-        } catch (turboErr: any) {
-          if (canUseTurbo && (turboErr?.status === 429 || turboErr?.message?.includes("quota") || turboErr?.message?.includes("rate"))) {
-            console.log("[AI Chat] Pro model quota exceeded, falling back to flash model (stream)");
+        } catch (streamErr: any) {
+          if (useGeminiTurbo && (streamErr?.status === 429 || streamErr?.message?.includes("quota") || streamErr?.message?.includes("rate"))) {
+            console.log("[AI Chat] Pro model quota exceeded, falling back to OpenRouter (stream)");
+            usedModel = getOpenRouterModelName();
+            fullContent = "";
+            const orMessages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+              { role: "system", content: systemPromptFull },
+              ...geminiContents.map(c => ({
+                role: (c.role === "model" ? "assistant" : "user") as "user" | "assistant",
+                content: c.parts.map(p => p.text).join("\n"),
+              })),
+            ];
+            for await (const text of streamWithOpenRouter({ messages: orMessages, maxTokens: tokenLimit })) {
+              fullContent += text;
+              res.write(`data: ${JSON.stringify({ text })}\n\n`);
+            }
+          } else if (!useGeminiTurbo) {
+            console.error("[AI Chat] OpenRouter stream error, falling back to Gemini flash (stream):", streamErr?.message || streamErr);
             usedModel = "gemini-3-flash-preview";
             fullContent = "";
             const fallbackStream = await getAI().models.generateContentStream({
               model: usedModel,
               contents: geminiContents,
-              config: {
-                maxOutputTokens: tokenLimit,
-                systemInstruction: systemPromptFull,
-              },
+              config: { maxOutputTokens: tokenLimit, systemInstruction: systemPromptFull },
             });
             for await (const chunk of fallbackStream) {
               const text = chunk.text || "";
-              if (text) {
-                fullContent += text;
-                res.write(`data: ${JSON.stringify({ text })}\n\n`);
-              }
+              if (text) { fullContent += text; res.write(`data: ${JSON.stringify({ text })}\n\n`); }
             }
           } else {
             res.write(`data: ${JSON.stringify({ error: "Failed to generate response" })}\n\n`);
@@ -1081,28 +1112,24 @@ export async function registerRoutes(
 
       const completion = await (async () => {
         try {
-          const result = await getAI().models.generateContent({
-            model: usedModel,
-            contents: geminiContents,
-            config: {
-              maxOutputTokens: tokenLimit,
-              systemInstruction: systemPromptFull,
-            },
-          });
-          return result.text || "I apologize, I could not generate a response.";
-        } catch (turboErr: any) {
-          if (canUseTurbo && (turboErr?.status === 429 || turboErr?.message?.includes("quota") || turboErr?.message?.includes("rate"))) {
-            console.log("[AI Chat] Pro model quota exceeded, falling back to flash model");
-            usedModel = "gemini-3-flash-preview";
-            const fallback = await getAI().models.generateContent({
+          if (useGeminiTurbo) {
+            const result = await getAI().models.generateContent({
               model: usedModel,
               contents: geminiContents,
-              config: {
-                maxOutputTokens: tokenLimit,
-                systemInstruction: systemPromptFull,
-              },
+              config: { maxOutputTokens: tokenLimit, systemInstruction: systemPromptFull },
             });
-            return fallback.text || "I apologize, I could not generate a response.";
+            return result.text || "I apologize, I could not generate a response.";
+          } else {
+            const result = await callStandardAI(systemPromptFull, geminiContents, tokenLimit);
+            usedModel = result.model;
+            return result.text;
+          }
+        } catch (turboErr: any) {
+          if (useGeminiTurbo && (turboErr?.status === 429 || turboErr?.message?.includes("quota") || turboErr?.message?.includes("rate"))) {
+            console.log("[AI Chat] Pro model quota exceeded, falling back to OpenRouter");
+            const result = await callStandardAI(systemPromptFull, geminiContents, tokenLimit);
+            usedModel = result.model;
+            return result.text;
           }
           throw turboErr;
         }
@@ -1135,22 +1162,14 @@ export async function registerRoutes(
 
       const { query } = req.body as { query: string };
 
-      const model = "gemini-3-flash-preview";
+      let usedModelJ = getOpenRouterModelName();
       const { content: responseText, fromCache } = await getCachedOrCall("searchJudgments", query, async () => {
         const knowledgeContext = await gatherKnowledgeContext(query);
-        const sysInstruction = `You are a Pakistani legal research assistant. Given a query, provide relevant Pakistani court judgments. Return a JSON object with a "judgments" key containing an array of judgment objects. Each object must have: citation (string), court (string), title (string), summary (string), keywords (array of strings), uri (string, can be empty). Only include real, verifiable Pakistani case citations (PLD, SCMR, YLR, MLD, CLC, PCRLJ). If unsure, provide fewer but accurate results.${knowledgeContext}`;
-        const completion = await getAI().models.generateContent({
-          model,
-          contents: [{ role: "user", parts: [{ text: query }] }],
-          config: {
-            maxOutputTokens: TOKEN_LIMITS["search-judgments"],
-            responseMimeType: "application/json",
-            systemInstruction: sysInstruction,
-          },
-        });
-        const result = completion.text || '{"judgments":[]}';
-        await logUsageCost(userId, "search-judgments", model, sysInstruction + query, result);
-        return result;
+        const sysInstruction = `You are a Pakistani legal research assistant. Given a query, provide relevant Pakistani court judgments. Return a JSON object with a "judgments" key containing an array of judgment objects. Each object must have: citation (string), court (string), title (string), summary (string), keywords (array of strings), uri (string, can be empty). Only include real, verifiable Pakistani case citations (PLD, SCMR, YLR, MLD, CLC, PCRLJ). If unsure, provide fewer but accurate results. IMPORTANT: Return ONLY valid JSON, no markdown code blocks.${knowledgeContext}`;
+        const result = await callStandardAISimple(sysInstruction, query, TOKEN_LIMITS["search-judgments"]);
+        usedModelJ = result.model;
+        await logUsageCost(userId, "search-judgments", result.model, sysInstruction + query, result.text);
+        return result.text;
       });
 
       let parsed;
@@ -1233,7 +1252,6 @@ export async function registerRoutes(
       } catch {}
 
       const hasSourceText = !!fullText;
-      const model = "gemini-3-flash-preview";
       const uniqueKey = `${citation}::${title}::${court || ""}`;
       const cacheKey = `judgment-summary-v3::${uniqueKey}`;
       const { content: aiSummary, fromCache } = await getCachedOrCall("judgment-summary", cacheKey, async () => {
@@ -1331,17 +1349,9 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
           userInput = `Provide a general legal analysis around the TOPIC of this judgment. Remember: you do NOT have the actual judgment text, so do NOT fabricate case-specific details. Stay strictly within the relevant area of law.\n\nCitation: ${citation}${courtInfo}\nTitle: ${title}${contextInfo}`;
         }
 
-        const completion = await getAI().models.generateContent({
-          model,
-          contents: [{ role: "user", parts: [{ text: userInput }] }],
-          config: {
-            maxOutputTokens: 6144,
-            systemInstruction: sysInstruction,
-          },
-        });
-        const result = completion.text || "Unable to generate judgment summary.";
-        await logUsageCost(userId, "judgment-summary", model, sysInstruction + userInput, result);
-        return result;
+        const aiResult = await callStandardAISimple(sysInstruction, userInput, 6144);
+        await logUsageCost(userId, "judgment-summary", aiResult.model, sysInstruction + userInput, aiResult.text);
+        return aiResult.text;
       });
 
       res.json({
@@ -1365,22 +1375,12 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
 
       const { query } = req.body as { query: string };
 
-      const model = "gemini-3-flash-preview";
       const { content: responseText, fromCache } = await getCachedOrCall("searchStatutes", query, async () => {
         const knowledgeContext = await gatherKnowledgeContext(query);
-        const sysInstruction = `You are a Pakistani legal research assistant. Given a query, provide relevant Pakistani statutes and legal provisions. Return a JSON object with a "statutes" key containing an array of statute objects. Each object must have: shortTitle (string), section (string), description (string), punishment (string), uri (string, can be empty), keywords (array of strings). Focus on Pakistani laws including PPC, CrPC, Constitution, Family Laws, Contract Act, etc.${knowledgeContext}`;
-        const completion = await getAI().models.generateContent({
-          model,
-          contents: [{ role: "user", parts: [{ text: query }] }],
-          config: {
-            maxOutputTokens: TOKEN_LIMITS["search-statutes"],
-            responseMimeType: "application/json",
-            systemInstruction: sysInstruction,
-          },
-        });
-        const result = completion.text || '{"statutes":[]}';
-        await logUsageCost(userId, "search-statutes", model, sysInstruction + query, result);
-        return result;
+        const sysInstruction = `You are a Pakistani legal research assistant. Given a query, provide relevant Pakistani statutes and legal provisions. Return a JSON object with a "statutes" key containing an array of statute objects. Each object must have: shortTitle (string), section (string), description (string), punishment (string), uri (string, can be empty), keywords (array of strings). Focus on Pakistani laws including PPC, CrPC, Constitution, Family Laws, Contract Act, etc. IMPORTANT: Return ONLY valid JSON, no markdown code blocks.${knowledgeContext}`;
+        const result = await callStandardAISimple(sysInstruction, query, TOKEN_LIMITS["search-statutes"]);
+        await logUsageCost(userId, "search-statutes", result.model, sysInstruction + query, result.text);
+        return result.text;
       });
 
       let parsed;
@@ -1406,24 +1406,13 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
       const { query, findings } = req.body as { query: string; findings: any[] };
       const cacheKey = `${query}::${JSON.stringify(findings)}`;
 
-      const model = "gemini-3-flash-preview";
       const { content: summary, fromCache } = await getCachedOrCall("summarize", cacheKey, async () => {
         const knowledgeContext = await gatherKnowledgeContext(query);
         const sysInstruction = `${getLegalSystemPrompt()}\n\nYou are summarizing legal findings for the user. Provide a concise, authoritative summary of the findings in relation to their query. Be precise and cite relevant provisions.${knowledgeContext}`;
         const userInput = `Query: ${query}\n\nFindings:\n${JSON.stringify(findings, null, 2)}\n\nPlease provide a comprehensive summary of these findings.`;
-        const completion = await getAI().models.generateContent({
-          model,
-          contents: [
-            { role: "user", parts: [{ text: userInput }] },
-          ],
-          config: {
-            maxOutputTokens: TOKEN_LIMITS.summarize,
-            systemInstruction: sysInstruction,
-          },
-        });
-        const result = completion.text || "Unable to generate summary.";
-        await logUsageCost(userId, "summarize", model, sysInstruction + userInput, result);
-        return result;
+        const result = await callStandardAISimple(sysInstruction, userInput, TOKEN_LIMITS.summarize);
+        await logUsageCost(userId, "summarize", result.model, sysInstruction + userInput, result.text);
+        return result.text;
       });
 
       res.json({ summary });
@@ -1464,21 +1453,11 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
           return result;
         } catch (proErr: any) {
           if (proErr?.status === 429 || proErr?.message?.includes("quota") || proErr?.message?.includes("rate")) {
-            console.log("[Brief] Pro model quota exceeded, falling back to flash model");
-            briefModel = "gemini-3-flash-preview";
-            const fallback = await getAI().models.generateContent({
-              model: briefModel,
-              contents: [
-                { role: "user", parts: [{ text: userInput }] },
-              ],
-              config: {
-                maxOutputTokens: TOKEN_LIMITS.brief,
-                systemInstruction: sysInstruction,
-              },
-            });
-            const result = fallback.text || "Unable to generate brief.";
-            await logUsageCost(userId, "brief", briefModel, sysInstruction + userInput, result);
-            return result;
+            console.log("[Brief] Pro model quota exceeded, falling back to OpenRouter");
+            const fallbackResult = await callStandardAISimple(sysInstruction, userInput, TOKEN_LIMITS.brief);
+            briefModel = fallbackResult.model;
+            await logUsageCost(userId, "brief", briefModel, sysInstruction + userInput, fallbackResult.text);
+            return fallbackResult.text;
           }
           throw proErr;
         }
@@ -2089,21 +2068,16 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
       const contentExcerpt = doc.content.slice(0, 50000);
       const tocPrompt = `Analyze this legal document and extract its hierarchical table of contents as a JSON array. Each item has: "title" (short name like "PART I - INTRODUCTORY" or "Chapter 1 - Fundamental Rights"), and optionally "children" (sub-sections). Only include major structural divisions: Parts, Chapters, Schedules, Articles groupings. Use SHORT titles (max 60 chars each). Do NOT include individual article numbers. Return ONLY a valid JSON array - no markdown, no code blocks, no explanation.\n\nDocument Title: ${doc.title}\n\nDocument Content:\n${contentExcerpt}`;
 
-      const model = "gemini-3-flash-preview";
+      let tocModel = getOpenRouterModelName();
       const { content, fromCache } = await getCachedOrCall("toc-extract", `toc-${id}`, async () => {
-        const completion = await getAI().models.generateContent({
-          model,
-          contents: [{ role: "user", parts: [{ text: tocPrompt }] }],
-          config: {
-            maxOutputTokens: 8192,
-            systemInstruction: "You are a document structure analyzer. Extract the table of contents from legal documents. Return ONLY a valid JSON array. No markdown code blocks, no explanation text. Keep titles concise (max 60 chars). Ensure the JSON is complete and properly closed.",
-          },
-        });
-        return completion.text || "[]";
+        const tocSysPrompt = "You are a document structure analyzer. Extract the table of contents from legal documents. Return ONLY a valid JSON array. No markdown code blocks, no explanation text. Keep titles concise (max 60 chars). Ensure the JSON is complete and properly closed.";
+        const result = await callStandardAISimple(tocSysPrompt, tocPrompt, 8192);
+        tocModel = result.model;
+        return result.text;
       });
 
       if (!fromCache) {
-        await logUsageCost(userId, "chat", model, tocPrompt, content);
+        await logUsageCost(userId, "chat", tocModel, tocPrompt, content);
       }
 
       let toc: any[] = [];
@@ -2308,8 +2282,6 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
         return res.status(400).json({ message: "Missing required fields" });
       }
 
-      const model = "gemini-3-flash-preview";
-
       const docLabel = documentType === "judgment" ? "court judgment" : "statute/legal document";
       const systemPrompt = `You are Al Wakeelo, a Pakistani legal assistant AI. You are helping the user understand a specific ${docLabel}.
 
@@ -2331,19 +2303,11 @@ Instructions:
         parts: [{ text: m.content }],
       }));
 
-      const ai = getAI();
-      const completion = await ai.models.generateContent({
-        model,
-        contents: chatHistory,
-        config: {
-          systemInstruction: systemPrompt,
-          maxOutputTokens: 4096,
-        },
-      });
+      const result = await callStandardAI(systemPrompt, chatHistory, 4096);
 
-      const aiResponse = completion.text || "I couldn't generate a response.";
+      const aiResponse = result.text;
       const inputText = systemPrompt + messages.map(m => m.content).join("\n");
-      await logUsageCost(userId, "chat", model, inputText, aiResponse);
+      await logUsageCost(userId, "chat", result.model, inputText, aiResponse);
 
       res.json({ content: aiResponse });
     } catch (err: any) {

@@ -33,8 +33,12 @@ The project uses a three-directory monorepo pattern:
 - **Build**: Custom build script (`script/build.ts`) using esbuild for server and Vite for client. Production output goes to `dist/`
 - **API Pattern**: RESTful JSON API under `/api/*`. Route definitions shared between client and server via `shared/routes.ts` with Zod validation
 - **Authentication**: Session-based auth using `express-session` with `connect-pg-simple` for PostgreSQL session storage. Supports email/password (bcryptjs hashing) and Google OAuth. Password reset via email (Resend API). Sessions stored in `sessions` table (mandatory, do not drop)
-- **AI Integration**: Google Gemini via `@google/genai` SDK, configured with `GOOGLE_API_KEY` environment variable. Uses `gemini-3-flash-preview` for general chat/search and `gemini-3-pro-preview` for turbo mode (pro/enterprise users only)
-- **Turbo Mode**: Chat accepts optional `turbo: true` flag. Backend selects model based on user tier. Frontend shows Standard vs Pro mode toggle
+- **AI Integration (Multi-Provider)**: Three AI providers are used:
+  1. **OpenRouter** (`server/openrouter.ts`) — Default for all Standard mode AI calls (chat, search, drafting, summaries). Uses OpenAI-compatible SDK at `openrouter.ai/api/v1`. Default model: `google/gemini-2.0-flash-001`. Requires `OPENROUTER_API_KEY`. Falls back to Google Gemini flash if OpenRouter is unavailable.
+  2. **Google Gemini** (`@google/genai` SDK) — Used for Turbo mode (`gemini-3-pro-preview`) for Pro/Enterprise users. Requires `GOOGLE_API_KEY`. Also used as fallback when OpenRouter is unavailable.
+  3. **Moonshot AI (Kimi K2.5)** (`server/apex-ai.ts`) — Apex-branded models for Pro/Enterprise users. Requires `MOONSHOT_API_KEY`.
+- **Standard Mode**: Routes through OpenRouter (`callStandardAI()` / `callStandardAISimple()` helper functions in `server/routes.ts`). Automatically falls back to Gemini flash if `OPENROUTER_API_KEY` is not set
+- **Turbo Mode**: Chat accepts optional `turbo: true` flag. Uses `gemini-3-pro-preview` directly via Google Gemini SDK. Falls back to OpenRouter on quota errors. Frontend shows Standard vs Pro mode toggle
 - **Token/Cost Tracking**: Backend estimates token usage and cost per API call, stored in `usage_tracking` table. Tier-based monthly limits enforced
 - **Conversation Sharing**: Threads have optional `shareToken` column. POST `/api/threads/:id/share` generates a 32-char hex token. GET `/api/shared/:token` returns public conversation data (no auth required)
 - **Reference Cards**: AI responses include a ```references JSON block with structured law/judgment references. Frontend parses via `parseReferences()` in `client/src/components/reference-cards.tsx`
@@ -78,9 +82,11 @@ The project uses a three-directory monorepo pattern:
 - `FROM_EMAIL` — Sender email for password reset (optional, defaults to Resend sandbox)
 - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` — Google OAuth credentials (optional, for Google sign-in)
 - `MOONSHOT_API_KEY` — Moonshot API key for Apex AI (Kimi K2.5) models (optional, for Pro/Enterprise users)
+- `OPENROUTER_API_KEY` — OpenRouter API key for Standard mode AI calls (recommended, falls back to Gemini flash if not set)
 
 ### Third-Party Services
-- **Google Gemini AI** (`@google/genai`) — Primary AI engine for legal chat, document drafting, judgment search, statute analysis, and auto case law extraction. Models: `gemini-3-flash-preview` (standard), `gemini-3-pro-preview` (turbo/pro)
+- **OpenRouter** (`server/openrouter.ts`) — Primary AI router for Standard mode. Uses OpenAI-compatible API at `openrouter.ai/api/v1`. Default model: `google/gemini-2.0-flash-001`. Falls back to Google Gemini flash if unavailable
+- **Google Gemini AI** (`@google/genai`) — Used for Turbo/Pro mode (`gemini-3-pro-preview`) and as fallback when OpenRouter is unavailable. Also used for auto case law extraction
 - **GitHub API** — Public API used to fetch legal documents from `ijlalbintariq/law` repository for knowledge base sync (no auth required)
 - **Resend** — Email delivery service for password reset emails (optional)
 - **Moonshot AI (Kimi K2.5)** — Alternative AI engine for Apex-branded models via OpenAI-compatible API at `api.moonshot.ai/v1`. Requires `MOONSHOT_API_KEY`
