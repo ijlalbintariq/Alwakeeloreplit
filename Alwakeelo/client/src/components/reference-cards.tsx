@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { BookOpen, Gavel, ChevronRight, X, Loader2, Scale, List, FileText, ExternalLink } from "lucide-react";
+import { DocumentViewer } from "./document-viewer";
 
 interface LawReference {
   name: string;
@@ -338,7 +339,7 @@ function JudgmentDetailPopup({ judgment, onClose }: { judgment: JudgmentReferenc
   const [sourceDoc, setSourceDoc] = useState<SourceDocument | null>(null);
   const [isLoadingLookup, setIsLoadingLookup] = useState(true);
   const [isLoadingSource, setIsLoadingSource] = useState(false);
-  const [showSource, setShowSource] = useState(false);
+  const [showDocViewer, setShowDocViewer] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -361,12 +362,14 @@ function JudgmentDetailPopup({ judgment, onClose }: { judgment: JudgmentReferenc
   const handleViewSource = async () => {
     if (!lookupData?.id || !lookupData.hasSource) return;
     setIsLoadingSource(true);
-    setShowSource(true);
     try {
       const res = await fetch(`/api/case-law/${lookupData.id}/source`, { credentials: "include" });
       if (res.ok) {
         const data = await res.json();
         setSourceDoc(data);
+        if (data.found) {
+          setShowDocViewer(true);
+        }
       }
     } catch {}
     setIsLoadingSource(false);
@@ -377,114 +380,98 @@ function JudgmentDetailPopup({ judgment, onClose }: { judgment: JudgmentReferenc
     lookupData?.sourceType === "statute" ? "Statute Library" :
     lookupData?.sourceType === "user" ? "User Documents" : "Source";
 
-  return createPortal(
-    <div
-      className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-      style={{ zIndex: 9999 }}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <div
-        className="bg-[#1e293b] border border-slate-700 rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-lg max-h-[85vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="sticky top-0 bg-[#1e293b] border-b border-slate-700 p-4 flex items-center justify-between rounded-t-2xl z-10">
-          <h3 className="text-sm font-bold text-white flex items-center gap-2">
-            <Gavel size={14} className="text-amber-500" />
-            Judgment Reference
-          </h3>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-700 text-slate-400 hover:text-white transition-colors">
-            <X size={16} />
-          </button>
-        </div>
-        <div className="p-5 space-y-4">
-          <div>
-            <p className="text-[10px] text-slate-500 font-black uppercase tracking-widest mb-1">Citation</p>
-            <p className="text-lg font-bold text-white">{judgment.citation}</p>
-          </div>
-          <div>
-            <p className="text-[10px] text-slate-500 font-black uppercase tracking-widest mb-1">Court</p>
-            <p className="text-sm text-amber-500 font-semibold">{judgment.court}</p>
-          </div>
-
-          {lookupData?.found && lookupData.title && (
-            <div>
-              <p className="text-[10px] text-slate-500 font-black uppercase tracking-widest mb-1">Case Title</p>
-              <p className="text-sm text-white font-semibold">{lookupData.title}</p>
+  return (
+    <>
+      {createPortal(
+        <div
+          className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          style={{ zIndex: 9999 }}
+          onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+        >
+          <div
+            className="bg-[#1e293b] border border-slate-700 rounded-t-2xl sm:rounded-2xl shadow-2xl w-full sm:max-w-lg max-h-[85vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sticky top-0 bg-[#1e293b] border-b border-slate-700 p-4 flex items-center justify-between rounded-t-2xl z-10">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Gavel size={14} className="text-amber-500" />
+                Judgment Reference
+              </h3>
+              <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-700 text-slate-400 hover:text-white transition-colors">
+                <X size={16} />
+              </button>
             </div>
-          )}
+            <div className="p-5 space-y-4">
+              <div>
+                <p className="text-[10px] text-slate-500 font-black uppercase tracking-widest mb-1">Citation</p>
+                <p className="text-lg font-bold text-white">{judgment.citation}</p>
+              </div>
+              <div>
+                <p className="text-[10px] text-slate-500 font-black uppercase tracking-widest mb-1">Court</p>
+                <p className="text-sm text-amber-500 font-semibold">{judgment.court}</p>
+              </div>
 
-          <div>
-            <p className="text-[10px] text-slate-500 font-black uppercase tracking-widest mb-1">Summary</p>
-            <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-wrap">
-              {lookupData?.found && lookupData.summary && lookupData.summary.length > judgment.description.length
-                ? lookupData.summary
-                : judgment.description}
-            </p>
-          </div>
-
-          {isLoadingLookup && (
-            <div className="flex items-center gap-2 text-slate-500 text-xs">
-              <Loader2 size={12} className="animate-spin" />
-              Checking knowledge base...
-            </div>
-          )}
-
-          {lookupData?.found && lookupData.hasSource && !showSource && (
-            <button
-              onClick={handleViewSource}
-              className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-400 text-sm font-semibold hover:bg-amber-500/20 transition-colors"
-            >
-              <FileText size={16} />
-              View Source Document
-              <span className="text-[10px] text-amber-500/60 ml-1">({sourceLabel})</span>
-            </button>
-          )}
-
-          {lookupData?.found && !lookupData.hasSource && !isLoadingLookup && (
-            <div className="flex items-center gap-2 px-3 py-2 bg-slate-800/50 rounded-lg text-[11px] text-slate-500">
-              <FileText size={12} />
-              Found in database (no linked source document)
-            </div>
-          )}
-
-          {showSource && (
-            <div className="border-t border-slate-700 pt-4">
-              {isLoadingSource ? (
-                <div className="flex items-center justify-center gap-2 text-slate-400 text-sm py-8">
-                  <Loader2 size={16} className="animate-spin" />
-                  Loading source document...
-                </div>
-              ) : sourceDoc?.found ? (
+              {lookupData?.found && lookupData.title && (
                 <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <div>
-                      <p className="text-[10px] text-amber-500 font-black uppercase tracking-widest">Source Document</p>
-                      <p className="text-sm font-semibold text-white mt-0.5">{sourceDoc.title}</p>
-                      {sourceDoc.filename && (
-                        <p className="text-[10px] text-slate-500">{sourceDoc.filename}</p>
-                      )}
-                    </div>
-                    <span className="text-[9px] px-2 py-1 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-full font-bold uppercase tracking-widest">
-                      {sourceLabel}
-                    </span>
-                  </div>
-                  <div className="bg-slate-900/80 border border-slate-700/50 rounded-xl p-4 max-h-[40vh] overflow-y-auto">
-                    <pre className="text-xs text-slate-300 whitespace-pre-wrap font-sans leading-relaxed">
-                      {sourceDoc.content}
-                    </pre>
-                  </div>
+                  <p className="text-[10px] text-slate-500 font-black uppercase tracking-widest mb-1">Case Title</p>
+                  <p className="text-sm text-white font-semibold">{lookupData.title}</p>
                 </div>
-              ) : (
-                <div className="text-center py-4 text-slate-500 text-sm">
-                  {sourceDoc?.message || "Source document not available"}
+              )}
+
+              <div>
+                <p className="text-[10px] text-slate-500 font-black uppercase tracking-widest mb-1">Summary</p>
+                <p className="text-sm text-slate-300 leading-relaxed whitespace-pre-wrap">
+                  {lookupData?.found && lookupData.summary && lookupData.summary.length > judgment.description.length
+                    ? lookupData.summary
+                    : judgment.description}
+                </p>
+              </div>
+
+              {isLoadingLookup && (
+                <div className="flex items-center gap-2 text-slate-500 text-xs">
+                  <Loader2 size={12} className="animate-spin" />
+                  Checking knowledge base...
+                </div>
+              )}
+
+              {lookupData?.found && lookupData.hasSource && (
+                <button
+                  onClick={handleViewSource}
+                  disabled={isLoadingSource}
+                  className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-400 text-sm font-semibold hover:bg-amber-500/20 transition-colors disabled:opacity-50"
+                >
+                  {isLoadingSource ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <FileText size={16} />
+                  )}
+                  {isLoadingSource ? "Loading Document..." : "Open Case Law Document"}
+                  <span className="text-[10px] text-amber-500/60 ml-1">({sourceLabel})</span>
+                </button>
+              )}
+
+              {lookupData?.found && !lookupData.hasSource && !isLoadingLookup && (
+                <div className="flex items-center gap-2 px-3 py-2 bg-slate-800/50 rounded-lg text-[11px] text-slate-500">
+                  <FileText size={12} />
+                  Found in database (no linked source document)
                 </div>
               )}
             </div>
-          )}
-        </div>
-      </div>
-    </div>,
-    document.body
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {showDocViewer && sourceDoc?.found && sourceDoc.content && (
+        <DocumentViewer
+          title={sourceDoc.title || judgment.citation}
+          filename={sourceDoc.filename}
+          content={sourceDoc.content}
+          sourceLabel={sourceLabel}
+          onClose={() => setShowDocViewer(false)}
+        />
+      )}
+    </>
   );
 }
 
