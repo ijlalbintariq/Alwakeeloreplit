@@ -24,11 +24,10 @@ export function isGroqAvailable(): boolean {
 }
 
 const MODEL_PRIORITY = [
-  "openai/gpt4-o",
-  "gpt-oss-120b",
-  "meta-llama/llama-4-maverick-17b-128e-instruct",
   "llama-3.3-70b-versatile",
-  "llama-3.1-70b-versatile",
+  "llama-3.1-8b-instant",
+  "qwen/qwen3-32b",
+  "meta-llama/llama-4-scout-17b-16e-instruct",
   "mixtral-8x7b-32768",
 ];
 
