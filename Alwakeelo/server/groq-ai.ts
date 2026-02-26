@@ -1,9 +1,10 @@
 import OpenAI from "openai";
 
 const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
-const DEFAULT_MODEL = "llama-3.3-70b-versatile";
+const FALLBACK_MODEL = "llama-3.3-70b-versatile";
 
 let groqClient: OpenAI | null = null;
+let resolvedModel: string | null = null;
 
 function getClient(): OpenAI {
   if (groqClient) return groqClient;
@@ -22,8 +23,48 @@ export function isGroqAvailable(): boolean {
   return !!process.env.GROQ_API_KEY;
 }
 
+const MODEL_PRIORITY = [
+  "openai/gpt4-o",
+  "gpt-oss-120b",
+  "meta-llama/llama-4-maverick-17b-128e-instruct",
+  "llama-3.3-70b-versatile",
+  "llama-3.1-70b-versatile",
+  "mixtral-8x7b-32768",
+];
+
+async function resolveModel(): Promise<string> {
+  if (resolvedModel) return resolvedModel;
+
+  try {
+    const client = getClient();
+    const modelsResponse = await client.models.list();
+    const available = modelsResponse.data.map((m: any) => m.id);
+    console.log("[Groq] Available models:", available.join(", "));
+
+    for (const preferred of MODEL_PRIORITY) {
+      if (available.includes(preferred)) {
+        resolvedModel = preferred;
+        console.log(`[Groq] Selected model: ${resolvedModel}`);
+        return resolvedModel;
+      }
+    }
+
+    if (available.length > 0) {
+      resolvedModel = available[0];
+      console.log(`[Groq] Using first available model: ${resolvedModel}`);
+      return resolvedModel;
+    }
+  } catch (err: any) {
+    console.warn("[Groq] Could not fetch models list:", err?.message || err);
+  }
+
+  resolvedModel = FALLBACK_MODEL;
+  console.log(`[Groq] Falling back to default model: ${resolvedModel}`);
+  return resolvedModel;
+}
+
 export function getGroqModelName(): string {
-  return DEFAULT_MODEL;
+  return resolvedModel || FALLBACK_MODEL;
 }
 
 interface GroqChatOptions {
@@ -41,7 +82,7 @@ interface GroqResponse {
 
 export async function chatWithGroq(options: GroqChatOptions): Promise<GroqResponse> {
   const client = getClient();
-  const model = options.model || DEFAULT_MODEL;
+  const model = options.model || await resolveModel();
 
   const response = await client.chat.completions.create({
     model,
@@ -63,7 +104,7 @@ export async function chatWithGroq(options: GroqChatOptions): Promise<GroqRespon
 
 export async function* streamWithGroq(options: GroqChatOptions): AsyncGenerator<string> {
   const client = getClient();
-  const model = options.model || DEFAULT_MODEL;
+  const model = options.model || await resolveModel();
 
   const stream = await client.chat.completions.create({
     model,
