@@ -62,9 +62,19 @@ async function callStandardAI(systemPrompt: string, contents: Array<{ role: stri
     const result = await chatWithGroq({ messages, maxTokens });
     return { text: result.content, model: result.model };
   } catch (groqErr) {
+    console.log("[Standard AI] Groq failed:", groqErr instanceof Error ? groqErr.message : groqErr);
     if (isOpenRouterAvailable()) {
-      console.log("[Standard AI] Groq failed, falling back to OpenRouter:", groqErr instanceof Error ? groqErr.message : groqErr);
-      const result = await chatWithOpenRouter({ messages, maxTokens });
+      try {
+        console.log("[Standard AI] Trying OpenRouter fallback...");
+        const result = await chatWithOpenRouter({ messages, maxTokens });
+        return { text: result.content, model: result.model };
+      } catch (orErr) {
+        console.log("[Standard AI] OpenRouter also failed:", orErr instanceof Error ? orErr.message : orErr);
+      }
+    }
+    if (isDeepSeekAvailable()) {
+      console.log("[Standard AI] Trying DeepSeek fallback...");
+      const result = await chatWithDeepSeek({ messages, maxTokens });
       return { text: result.content, model: result.model };
     }
     throw groqErr;
