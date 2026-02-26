@@ -25,7 +25,7 @@ interface ChatMessage {
   modelName?: string;
 }
 
-type AiMode = "standard" | string;
+type AiMode = "standard" | "turbo" | string;
 
 const chatStateStore: Record<string, { messages: ChatMessage[]; shareUrl: string | null; sharedThreadId: number | null }> = {};
 
@@ -62,9 +62,10 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
   const audioInputRef = useRef<HTMLInputElement>(null);
 
   const { data: usage } = useQuery<UsageData>({ queryKey: ["/api/usage"] });
-  const canUseApex = usage?.tier === "pro" || usage?.tier === "enterprise";
-  const isApexMode = aiMode !== "standard";
+  const canUseTurbo = usage?.tier === "pro" || usage?.tier === "enterprise";
+  const isApexMode = aiMode !== "standard" && aiMode !== "turbo";
   const selectedApexModel = isApexMode ? aiMode : null;
+  const turboMode = aiMode === "turbo";
 
   const { data: apexData } = useQuery<ApexModelsData>({
     queryKey: ["/api/apex/models"],
@@ -77,7 +78,9 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
   const getModelDisplayName = useCallback((modelId: string): string => {
     const modelNames: Record<string, string> = {
       "standard": "Standard",
+      "turbo": "Turbo",
       "google/gemini-2.0-flash-001": "Standard",
+      "llama-3.3-70b-versatile": "Turbo",
     };
     if (modelNames[modelId]) return modelNames[modelId];
     const apexModel = apexData?.models.find(m => m.id === modelId);
@@ -88,6 +91,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
 
   const currentModeName = useCallback((): { name: string; color: string; icon: "zap" | "sparkles" | "standard" } => {
     if (aiMode === "standard") return { name: "Standard", color: "text-slate-400", icon: "standard" };
+    if (aiMode === "turbo") return { name: "Turbo", color: "text-purple-400", icon: "zap" };
     const apexModel = apexData?.models.find(m => m.id === aiMode);
     return { name: apexModel?.name || "Apex", color: "text-emerald-400", icon: "sparkles" };
   }, [aiMode, apexData]);
@@ -223,6 +227,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
         const formData = new FormData();
         formData.append("messages", JSON.stringify(updated.map((m) => ({ role: m.role, content: m.content }))));
         formData.append("type", type);
+        formData.append("turbo", String(turboMode && canUseTurbo));
         formData.append("stream", "true");
         currentFiles.forEach(file => formData.append("attachments", file));
         response = await fetch("/api/ai/chat", {
@@ -238,6 +243,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
           body: JSON.stringify({
             messages: updated.map((m) => ({ role: m.role, content: m.content })),
             type,
+            turbo: turboMode && canUseTurbo,
             stream: true,
           }),
         });
@@ -276,6 +282,17 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
                   const parsed = JSON.parse(jsonStr);
                   if (parsed.error) {
                     throw { message: parsed.error, isLimit: false };
+                  }
+                  if (parsed.reset) {
+                    accumulated = "";
+                    setMessages(prev => {
+                      const last = prev[prev.length - 1];
+                      if (last && last.id === assistantId) {
+                        return [...prev.slice(0, -1), { ...last, content: "" }];
+                      }
+                      return prev;
+                    });
+                    continue;
                   }
                   if (parsed.done) {
                     const modelLabel = parsed.model ? getModelDisplayName(parsed.model) : getModelDisplayName(aiMode);
@@ -578,13 +595,17 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
             <button
               onClick={() => setShowModelMenu(!showModelMenu)}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all border ${
-                isApexMode
-                  ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
-                  : "text-slate-400 border-slate-700 hover:border-slate-600 hover:text-slate-300"
+                aiMode === "turbo"
+                  ? "bg-purple-500/20 text-purple-400 border-purple-500/30"
+                  : isApexMode
+                    ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
+                    : "text-slate-400 border-slate-700 hover:border-slate-600 hover:text-slate-300"
               }`}
               data-testid="button-model-selector"
             >
-              {isApexMode ? (
+              {aiMode === "turbo" ? (
+                <Zap size={12} className="text-purple-400" />
+              ) : isApexMode ? (
                 <Sparkles size={12} className="text-emerald-400" />
               ) : (
                 <Scale size={12} />
@@ -607,7 +628,29 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
                   </div>
                   <div className="text-[10px] text-slate-500 mt-0.5">Fast, reliable responses</div>
                 </button>
-                {canUseApex && apexData?.available && apexData.models.length > 0 && (
+                {canUseTurbo && (
+                  <button
+                    onClick={() => { setAiMode("turbo"); setShowModelMenu(false); }}
+                    className={`w-full text-left px-4 py-3 text-xs hover:bg-slate-800 transition-colors border-b border-slate-700/50 ${aiMode === "turbo" ? "bg-purple-500/10 text-purple-400" : "text-slate-400"}`}
+                  >
+                    <div className="font-bold flex items-center gap-1.5">
+                      <Zap size={11} className="text-purple-500" />
+                      Turbo
+                    </div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">Ultra-fast, deeper analysis</div>
+                  </button>
+                )}
+                {!canUseTurbo && (
+                  <div className="w-full text-left px-4 py-3 text-xs text-slate-600 border-b border-slate-700/50">
+                    <div className="font-bold flex items-center gap-1.5">
+                      <Lock size={10} className="text-slate-600" />
+                      Turbo
+                      <span className="text-[8px] bg-amber-500/20 text-amber-500 px-1.5 py-0.5 rounded-full font-black">PRO</span>
+                    </div>
+                    <div className="text-[10px] text-slate-600 mt-0.5">Upgrade to Pro to unlock</div>
+                  </div>
+                )}
+                {canUseTurbo && apexData?.available && apexData.models.length > 0 && (
                   <>
                     <div className="px-4 py-1.5 text-[9px] text-emerald-500/70 uppercase tracking-widest font-bold border-b border-slate-700/50 bg-emerald-500/5">
                       Apex Models
@@ -627,9 +670,9 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
                     ))}
                   </>
                 )}
-                {(!apexData?.available || !apexData.models.length) && !canUseApex && (
+                {(!apexData?.available || !apexData.models.length) && !canUseTurbo && (
                   <div className="px-4 py-2 text-[9px] text-slate-600 border-t border-slate-700/30">
-                    Upgrade to Pro for Apex models
+                    Upgrade to Pro for more models
                   </div>
                 )}
               </div>
@@ -637,7 +680,9 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
           </div>
 
           <span className={`text-[9px] tracking-wide ${currentModeName().color}`}>
-            {aiMode === "standard" ? "" : `Using ${currentModeName().name}`}
+            {aiMode === "standard" ? "" :
+              aiMode === "turbo" ? "Ultra-fast mode" :
+              `Using ${currentModeName().name}`}
           </span>
         </div>
 

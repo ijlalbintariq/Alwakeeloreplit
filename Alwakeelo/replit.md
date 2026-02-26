@@ -29,11 +29,15 @@ The project uses a three-directory monorepo pattern:
 - **Framework**: Express.js with TypeScript, run via `tsx` in development
 - **Build**: Custom build script (`script/build.ts`) using esbuild for server and Vite for client. Production output goes to `dist/`
 - **API Pattern**: RESTful JSON API under `/api/*`. Route definitions are shared between client and server via `shared/routes.ts` with Zod validation
-- **AI Integration**: OpenRouter API (`server/openrouter.ts`) as the sole AI provider for all standard features (chat, search, drafting, briefs). Uses whatever free model is available via OpenRouter. Configured with `OPENROUTER_API_KEY`. The AI has a structured legal assistant system prompt ("Al Wakeelo") via `getLegalSystemPrompt()` function (dynamic current date). Responses use mandatory markdown sections: Legal Context, Statutory Framework & Provisions, Leading Case Law & Precedents, Practical Legal Strategy. Knowledge is gathered from a 3-tier priority system: (1) Internal Knowledge Vault (statutes/case law DB), (2) GitHub Legal Library (synced from github.com/ijlalbintariq/law), (3) AI general knowledge. Apex models (Kimi K2.5 via Moonshot API) available for Pro/Enterprise users
+- **AI Integration (Multi-Provider)**:
+  1. **OpenRouter** (`server/openrouter.ts`) — Primary provider for Standard mode. Uses whatever free model is available. Configured with `OPENROUTER_API_KEY`
+  2. **Groq** (`server/groq-ai.ts`) — Turbo mode (Pro/Enterprise only) using `llama-3.3-70b-versatile`. Also serves as automatic fallback when OpenRouter fails in Standard mode. Configured with `GROQ_API_KEY`
+  3. **Moonshot/Kimi K2.5** (`server/apex-ai.ts`) — Apex-branded models for Pro/Enterprise users. Configured with `MOONSHOT_API_KEY`
+  The AI has a structured legal assistant system prompt ("Al Wakeelo") via `getLegalSystemPrompt()` function (dynamic current date). Knowledge is gathered from a 3-tier priority system: (1) Internal Knowledge Vault (statutes/case law DB), (2) GitHub Legal Library (synced from github.com/ijlalbintariq/law), (3) AI general knowledge
 - **Markdown Rendering**: AI responses rendered via `react-markdown` + `remark-gfm` with the `LegalMarkdown` component (`client/src/components/legal-markdown.tsx`). Statute references in `**[Statute Name, Year]**` format become clickable links to `/statute-search?q=...`. Case citations matching PLD/SCMR/YLR/MLD/CLC/PCRLJ/PLJ patterns link to `/judgment-search?q=...`. Both search pages support `?q=` URL parameters for auto-search on navigation
 - **Conversation Sharing**: Threads have optional `shareToken` column. POST `/api/threads/:id/share` generates a 32-char hex token. GET `/api/shared/:token` returns public conversation data (no auth required). Public share page at `/share/:token` displays conversation with CTA. Share button appears in chat header after 2+ messages
 - **Reference Cards**: AI responses include a ```references JSON block at the end with structured law/judgment references. Frontend parses via `parseReferences()` in `client/src/components/reference-cards.tsx`, strips the block from display, and renders clickable "Relevant Laws" and "Relevant Judgments" cards below each assistant message. Cards link to statute-search and judgment-search pages
-- **AI Model Selection**: Frontend model selector offers Standard (OpenRouter) for all users, plus Apex models (Kimi K2.5 via Moonshot) for Pro/Enterprise users
+- **AI Model Selection**: Frontend model selector offers Standard (OpenRouter) for all users, Turbo (Groq) for Pro/Enterprise users, plus Apex models (Kimi K2.5 via Moonshot) for Pro/Enterprise users
 - **GitHub Knowledge Sync**: `server/github-sync.ts` fetches .txt legal documents from the GitHub repo at startup and stores them in the `github_knowledge` table. The `gatherKnowledgeContext()` function in routes.ts searches all tiers and injects relevant content into AI prompts transparently
 - **Dev Server**: Vite dev server is integrated as middleware in development mode (via `server/vite.ts`). In production, static files are served from `dist/public`
 
@@ -127,18 +131,20 @@ The `attached_assets/` directory contains reference files from a previous versio
 ### Required Environment Variables
 - `DATABASE_URL` — PostgreSQL connection string (provisioned by Replit)
 - `SESSION_SECRET` — Secret for session encryption
-- `OPENROUTER_API_KEY` — OpenRouter API key for all AI features (required)
+- `OPENROUTER_API_KEY` — OpenRouter API key for Standard mode AI (required)
+- `GROQ_API_KEY` — Groq API key for Turbo mode and Standard fallback (required)
 - `GOOGLE_CLIENT_ID` — Google OAuth client ID (optional, for Google login)
 - `GOOGLE_CLIENT_SECRET` — Google OAuth client secret (optional, for Google login)
 - `MOONSHOT_API_KEY` — Moonshot AI API key for Apex models (optional, for Kimi K2.5 integration)
 
 ### Key NPM Dependencies
-- **Server**: express, drizzle-orm, pg, passport, openid-client, express-session, connect-pg-simple, openai (for OpenRouter/Moonshot), zod
+- **Server**: express, drizzle-orm, pg, passport, openid-client, express-session, connect-pg-simple, openai (for OpenRouter/Groq/Moonshot), zod
 - **Client**: react, wouter, @tanstack/react-query, shadcn/ui (Radix primitives), tailwindcss, date-fns, react-hook-form, @hookform/resolvers
 - **Build**: vite, esbuild, tsx, typescript, drizzle-kit
 
 ### Third-Party Services
-- **OpenRouter** — AI router for all standard AI features (chat, search, drafting). Uses free available models
+- **OpenRouter** — Primary AI provider for Standard mode (chat, search, drafting). Uses free available models
+- **Groq** — Turbo mode AI provider (Llama 3.3 70B). Also serves as automatic fallback when OpenRouter fails
 - **Moonshot AI (Kimi K2.5)** — Apex-branded AI models for Pro/Enterprise users
 - **PostgreSQL** — Primary data store (provisioned by Replit)
 - **Google OAuth** — Optional social login (requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)

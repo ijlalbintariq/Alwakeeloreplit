@@ -15,6 +15,7 @@ import { extractText } from "unpdf";
 import mammoth from "mammoth";
 import { isApexAvailable, getApexModelsForTier, chatWithApex, type ApexModel } from "./apex-ai";
 import { chatWithOpenRouter, streamWithOpenRouter, isOpenRouterAvailable, getOpenRouterModelName } from "./openrouter";
+import { chatWithGroq, streamWithGroq, isGroqAvailable, getGroqModelName } from "./groq-ai";
 
 
 const TOKEN_LIMITS = {
@@ -44,15 +45,34 @@ function estimateCost(model: string, inputText: string, outputText: string): num
   return (inputTokens / 1000) * rates.input + (outputTokens / 1000) * rates.output;
 }
 
-async function callStandardAI(systemPrompt: string, contents: Array<{ role: string; parts: Array<{ text: string }> }>, maxTokens: number): Promise<{ text: string; model: string }> {
-  const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+function buildMessages(systemPrompt: string, contents: Array<{ role: string; parts: Array<{ text: string }> }>): Array<{ role: "system" | "user" | "assistant"; content: string }> {
+  return [
     { role: "system", content: systemPrompt },
     ...contents.map(c => ({
       role: (c.role === "model" ? "assistant" : "user") as "user" | "assistant",
       content: c.parts.map(p => p.text).join("\n"),
     })),
   ];
-  const result = await chatWithOpenRouter({ messages, maxTokens });
+}
+
+async function callStandardAI(systemPrompt: string, contents: Array<{ role: string; parts: Array<{ text: string }> }>, maxTokens: number): Promise<{ text: string; model: string }> {
+  const messages = buildMessages(systemPrompt, contents);
+  try {
+    const result = await chatWithOpenRouter({ messages, maxTokens });
+    return { text: result.content, model: result.model };
+  } catch (orErr) {
+    if (isGroqAvailable()) {
+      console.log("[Standard AI] OpenRouter failed, falling back to Groq:", orErr instanceof Error ? orErr.message : orErr);
+      const result = await chatWithGroq({ messages, maxTokens });
+      return { text: result.content, model: result.model };
+    }
+    throw orErr;
+  }
+}
+
+async function callTurboAI(systemPrompt: string, contents: Array<{ role: string; parts: Array<{ text: string }> }>, maxTokens: number): Promise<{ text: string; model: string }> {
+  const messages = buildMessages(systemPrompt, contents);
+  const result = await chatWithGroq({ messages, maxTokens });
   return { text: result.content, model: result.model };
 }
 
@@ -929,6 +949,7 @@ export async function registerRoutes(
       }
       const { messages: userMessages, type } = body as { messages: Array<{ role: string; content: string }>; type: string };
       const useStream = body.stream === true || body.stream === "true";
+      const turbo = body.turbo === true || body.turbo === "true";
 
       const files = req.files as Express.Multer.File[] | undefined;
       let attachmentContext = "";
@@ -980,13 +1001,14 @@ export async function registerRoutes(
       if (attachmentContext) {
         systemPrompt += `\n\nATTACHED DOCUMENTS FROM USER:\nThe user has attached the following documents for your reference. Analyze them carefully and use them to inform your response.${attachmentContext}`;
       }
-      let usedModel = getOpenRouterModelName();
+      const canUseTurbo = turbo && (userTier === "pro" || userTier === "enterprise") && isGroqAvailable();
+      let usedModel = canUseTurbo ? getGroqModelName() : getOpenRouterModelName();
       const featureKey = (type === "draft" || type === "contract-drafting") ? type : "chat";
       const tokenLimit = TOKEN_LIMITS[featureKey as keyof typeof TOKEN_LIMITS] || TOKEN_LIMITS.chat;
       const systemPromptFull = systemPrompt + knowledgeContext;
 
       const cacheRaw = lastUserMessage ? lastUserMessage.content : JSON.stringify(userMessages);
-      const cacheKey = `${cacheRaw}::type=${featureKey}`;
+      const cacheKey = `${cacheRaw}::type=${featureKey}::turbo=${!!canUseTurbo}`;
       const normalized = normalizeQuery(cacheKey);
       const hash = hashQuery("ai-chat", normalized);
 
@@ -1006,23 +1028,44 @@ export async function registerRoutes(
 
         let fullContent = "";
         try {
-          const orMessages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
-            { role: "system", content: systemPromptFull },
-            ...geminiContents.map(c => ({
-              role: (c.role === "model" ? "assistant" : "user") as "user" | "assistant",
-              content: c.parts.map(p => p.text).join("\n"),
-            })),
-          ];
-          usedModel = getOpenRouterModelName();
-          for await (const text of streamWithOpenRouter({ messages: orMessages, maxTokens: tokenLimit })) {
-            fullContent += text;
-            res.write(`data: ${JSON.stringify({ text })}\n\n`);
+          const streamMessages = buildMessages(systemPromptFull, geminiContents);
+          if (canUseTurbo) {
+            usedModel = getGroqModelName();
+            for await (const text of streamWithGroq({ messages: streamMessages, maxTokens: tokenLimit })) {
+              fullContent += text;
+              res.write(`data: ${JSON.stringify({ text })}\n\n`);
+            }
+          } else {
+            usedModel = getOpenRouterModelName();
+            for await (const text of streamWithOpenRouter({ messages: streamMessages, maxTokens: tokenLimit })) {
+              fullContent += text;
+              res.write(`data: ${JSON.stringify({ text })}\n\n`);
+            }
           }
         } catch (streamErr: any) {
-          console.error("[AI Chat] Stream error:", streamErr?.message || streamErr);
-          res.write(`data: ${JSON.stringify({ error: "Failed to generate response" })}\n\n`);
-          res.end();
-          return;
+          if (!canUseTurbo && isGroqAvailable()) {
+            console.log("[AI Chat] OpenRouter stream failed, falling back to Groq:", streamErr?.message || streamErr);
+            try {
+              const fallbackMessages = buildMessages(systemPromptFull, geminiContents);
+              usedModel = getGroqModelName();
+              res.write(`data: ${JSON.stringify({ reset: true })}\n\n`);
+              fullContent = "";
+              for await (const text of streamWithGroq({ messages: fallbackMessages, maxTokens: tokenLimit })) {
+                fullContent += text;
+                res.write(`data: ${JSON.stringify({ text })}\n\n`);
+              }
+            } catch (groqErr: any) {
+              console.error("[AI Chat] Groq fallback also failed:", groqErr?.message || groqErr);
+              res.write(`data: ${JSON.stringify({ error: "Failed to generate response" })}\n\n`);
+              res.end();
+              return;
+            }
+          } else {
+            console.error("[AI Chat] Stream error:", streamErr?.message || streamErr);
+            res.write(`data: ${JSON.stringify({ error: "Failed to generate response" })}\n\n`);
+            res.end();
+            return;
+          }
         }
 
         res.write(`data: ${JSON.stringify({ done: true, model: usedModel })}\n\n`);
@@ -1043,7 +1086,8 @@ export async function registerRoutes(
         return;
       }
 
-      const result = await callStandardAI(systemPromptFull, geminiContents, tokenLimit);
+      const aiCall = canUseTurbo ? callTurboAI : callStandardAI;
+      const result = await aiCall(systemPromptFull, geminiContents, tokenLimit);
       usedModel = result.model;
       const completion = result.text;
 
