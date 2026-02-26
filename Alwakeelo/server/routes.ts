@@ -16,6 +16,7 @@ import mammoth from "mammoth";
 import { isApexAvailable, getApexModelsForTier, chatWithApex, type ApexModel } from "./apex-ai";
 import { chatWithOpenRouter, streamWithOpenRouter, isOpenRouterAvailable, getOpenRouterModelName } from "./openrouter";
 import { chatWithGroq, streamWithGroq, isGroqAvailable, getGroqModelName } from "./groq-ai";
+import { chatWithDeepSeek, chatWithDeepSeekPro, streamWithDeepSeek, isDeepSeekAvailable, getDeepSeekModelName, getDeepSeekProModelName } from "./deepseek-ai";
 
 
 const TOKEN_LIMITS = {
@@ -58,22 +59,31 @@ function buildMessages(systemPrompt: string, contents: Array<{ role: string; par
 async function callStandardAI(systemPrompt: string, contents: Array<{ role: string; parts: Array<{ text: string }> }>, maxTokens: number): Promise<{ text: string; model: string }> {
   const messages = buildMessages(systemPrompt, contents);
   try {
-    const result = await chatWithOpenRouter({ messages, maxTokens });
+    const result = await chatWithGroq({ messages, maxTokens });
     return { text: result.content, model: result.model };
-  } catch (orErr) {
-    if (isGroqAvailable()) {
-      console.log("[Standard AI] OpenRouter failed, falling back to Groq:", orErr instanceof Error ? orErr.message : orErr);
-      const result = await chatWithGroq({ messages, maxTokens });
+  } catch (groqErr) {
+    if (isOpenRouterAvailable()) {
+      console.log("[Standard AI] Groq failed, falling back to OpenRouter:", groqErr instanceof Error ? groqErr.message : groqErr);
+      const result = await chatWithOpenRouter({ messages, maxTokens });
       return { text: result.content, model: result.model };
     }
-    throw orErr;
+    throw groqErr;
   }
 }
 
 async function callTurboAI(systemPrompt: string, contents: Array<{ role: string; parts: Array<{ text: string }> }>, maxTokens: number): Promise<{ text: string; model: string }> {
   const messages = buildMessages(systemPrompt, contents);
-  const result = await chatWithGroq({ messages, maxTokens });
-  return { text: result.content, model: result.model };
+  try {
+    const result = await chatWithDeepSeek({ messages, maxTokens });
+    return { text: result.content, model: result.model };
+  } catch (dsErr) {
+    if (isGroqAvailable()) {
+      console.log("[Turbo AI] DeepSeek failed, falling back to Groq:", dsErr instanceof Error ? dsErr.message : dsErr);
+      const result = await chatWithGroq({ messages, maxTokens });
+      return { text: result.content, model: result.model };
+    }
+    throw dsErr;
+  }
 }
 
 async function callStandardAISimple(systemPrompt: string, userText: string, maxTokens: number): Promise<{ text: string; model: string }> {
@@ -1001,8 +1011,8 @@ export async function registerRoutes(
       if (attachmentContext) {
         systemPrompt += `\n\nATTACHED DOCUMENTS FROM USER:\nThe user has attached the following documents for your reference. Analyze them carefully and use them to inform your response.${attachmentContext}`;
       }
-      const canUseTurbo = turbo && (userTier === "pro" || userTier === "enterprise") && isGroqAvailable();
-      let usedModel = canUseTurbo ? getGroqModelName() : getOpenRouterModelName();
+      const canUseTurbo = turbo && (userTier === "pro" || userTier === "enterprise") && isDeepSeekAvailable();
+      let usedModel = canUseTurbo ? getDeepSeekModelName() : getGroqModelName();
       const featureKey = (type === "draft" || type === "contract-drafting") ? type : "chat";
       const tokenLimit = TOKEN_LIMITS[featureKey as keyof typeof TOKEN_LIMITS] || TOKEN_LIMITS.chat;
       const systemPromptFull = systemPrompt + knowledgeContext;
@@ -1030,21 +1040,21 @@ export async function registerRoutes(
         try {
           const streamMessages = buildMessages(systemPromptFull, geminiContents);
           if (canUseTurbo) {
+            usedModel = getDeepSeekModelName();
+            for await (const text of streamWithDeepSeek({ messages: streamMessages, maxTokens: tokenLimit })) {
+              fullContent += text;
+              res.write(`data: ${JSON.stringify({ text })}\n\n`);
+            }
+          } else {
             usedModel = getGroqModelName();
             for await (const text of streamWithGroq({ messages: streamMessages, maxTokens: tokenLimit })) {
               fullContent += text;
               res.write(`data: ${JSON.stringify({ text })}\n\n`);
             }
-          } else {
-            usedModel = getOpenRouterModelName();
-            for await (const text of streamWithOpenRouter({ messages: streamMessages, maxTokens: tokenLimit })) {
-              fullContent += text;
-              res.write(`data: ${JSON.stringify({ text })}\n\n`);
-            }
           }
         } catch (streamErr: any) {
-          if (!canUseTurbo && isGroqAvailable()) {
-            console.log("[AI Chat] OpenRouter stream failed, falling back to Groq:", streamErr?.message || streamErr);
+          if (canUseTurbo && isGroqAvailable()) {
+            console.log("[AI Chat] DeepSeek stream failed, falling back to Groq:", streamErr?.message || streamErr);
             try {
               const fallbackMessages = buildMessages(systemPromptFull, geminiContents);
               usedModel = getGroqModelName();
@@ -1054,8 +1064,25 @@ export async function registerRoutes(
                 fullContent += text;
                 res.write(`data: ${JSON.stringify({ text })}\n\n`);
               }
-            } catch (groqErr: any) {
-              console.error("[AI Chat] Groq fallback also failed:", groqErr?.message || groqErr);
+            } catch (groqFallbackErr: any) {
+              console.error("[AI Chat] Groq fallback also failed:", groqFallbackErr?.message || groqFallbackErr);
+              res.write(`data: ${JSON.stringify({ error: "Failed to generate response" })}\n\n`);
+              res.end();
+              return;
+            }
+          } else if (!canUseTurbo && isOpenRouterAvailable()) {
+            console.log("[AI Chat] Groq stream failed, falling back to OpenRouter:", streamErr?.message || streamErr);
+            try {
+              const fallbackMessages = buildMessages(systemPromptFull, geminiContents);
+              usedModel = getOpenRouterModelName();
+              res.write(`data: ${JSON.stringify({ reset: true })}\n\n`);
+              fullContent = "";
+              for await (const text of streamWithOpenRouter({ messages: fallbackMessages, maxTokens: tokenLimit })) {
+                fullContent += text;
+                res.write(`data: ${JSON.stringify({ text })}\n\n`);
+              }
+            } catch (orFallbackErr: any) {
+              console.error("[AI Chat] OpenRouter fallback also failed:", orFallbackErr?.message || orFallbackErr);
               res.write(`data: ${JSON.stringify({ error: "Failed to generate response" })}\n\n`);
               res.end();
               return;
@@ -2414,19 +2441,39 @@ Instructions:
 
       messages.push({ role: "user", content: message });
 
-      const result = await chatWithApex({
-        model: model as ApexModel,
-        messages,
-        maxTokens: model === "apex" ? 4096 : 8192,
-      });
+      let responseContent: string;
+      let responseReasoning: string | undefined;
+      let responseModel: string;
 
+      try {
+        const result = await chatWithApex({
+          model: model as ApexModel,
+          messages,
+          maxTokens: model === "apex" ? 4096 : 8192,
+        });
+        responseContent = result.content;
+        responseReasoning = result.reasoning;
+        responseModel = result.model;
+      } catch (apexErr: any) {
+        if (isDeepSeekAvailable()) {
+          console.log("[Apex AI] Kimi failed, falling back to DeepSeek Pro:", apexErr?.message || apexErr);
+          const dsResult = await chatWithDeepSeekPro({ messages, maxTokens: 8192 });
+          responseContent = dsResult.content;
+          responseReasoning = undefined;
+          responseModel = "deepseek-reasoner";
+        } else {
+          throw apexErr;
+        }
+      }
+
+      const actualModel = responseModel.includes("deepseek") ? "deepseek-reasoner" : `apex-${model}`;
       const inputText = messages.map(m => m.content).join("\n");
-      await logUsageCost(userId, "chat", `apex-${model}`, inputText, result.content);
+      await logUsageCost(userId, "chat", actualModel, inputText, responseContent);
 
       res.json({
-        content: result.content,
-        reasoning: result.reasoning,
-        model: result.model,
+        content: responseContent,
+        reasoning: responseReasoning,
+        model: responseModel,
       });
     } catch (err: any) {
       console.error("Error in Apex chat:", err);

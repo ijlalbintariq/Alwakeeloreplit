@@ -1,30 +1,26 @@
 import OpenAI from "openai";
 
-const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
-const DEEPSEEK_CHAT_MODEL = "deepseek/deepseek-chat-v3-0324:free";
-const DEEPSEEK_PRO_MODEL = "deepseek/deepseek-r1:free";
+const DEEPSEEK_BASE_URL = "https://api.deepseek.com";
+const DEEPSEEK_CHAT_MODEL = "deepseek-chat";
+const DEEPSEEK_REASONER_MODEL = "deepseek-reasoner";
 
 let deepseekClient: OpenAI | null = null;
 
 function getClient(): OpenAI {
   if (deepseekClient) return deepseekClient;
-  const apiKey = process.env.OPENROUTER_API_KEY;
+  const apiKey = process.env.DeepSeek_API_KEY;
   if (!apiKey) {
-    throw new Error("DeepSeek requires OPENROUTER_API_KEY to be configured.");
+    throw new Error("DeepSeek is not configured. DeepSeek_API_KEY is required.");
   }
   deepseekClient = new OpenAI({
     apiKey,
-    baseURL: OPENROUTER_BASE_URL,
-    defaultHeaders: {
-      "HTTP-Referer": "https://al-wakeelo.replit.app",
-      "X-Title": "Al Wakeelo Legal Assistant",
-    },
+    baseURL: DEEPSEEK_BASE_URL,
   });
   return deepseekClient;
 }
 
 export function isDeepSeekAvailable(): boolean {
-  return !!process.env.OPENROUTER_API_KEY;
+  return !!process.env.DeepSeek_API_KEY;
 }
 
 export function getDeepSeekModelName(): string {
@@ -32,7 +28,7 @@ export function getDeepSeekModelName(): string {
 }
 
 export function getDeepSeekProModelName(): string {
-  return DEEPSEEK_PRO_MODEL;
+  return DEEPSEEK_REASONER_MODEL;
 }
 
 interface DeepSeekChatOptions {
@@ -71,7 +67,7 @@ export async function chatWithDeepSeek(options: DeepSeekChatOptions): Promise<De
 }
 
 export async function chatWithDeepSeekPro(options: Omit<DeepSeekChatOptions, "model">): Promise<DeepSeekResponse> {
-  return chatWithDeepSeek({ ...options, model: DEEPSEEK_PRO_MODEL });
+  return chatWithDeepSeek({ ...options, model: DEEPSEEK_REASONER_MODEL });
 }
 
 export async function* streamWithDeepSeek(options: DeepSeekChatOptions): AsyncGenerator<string> {

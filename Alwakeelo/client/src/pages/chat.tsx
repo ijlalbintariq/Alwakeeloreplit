@@ -79,10 +79,11 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
     const modelNames: Record<string, string> = {
       "standard": "Standard",
       "turbo": "Turbo",
-      "google/gemini-2.0-flash-001": "Standard",
-      "llama-3.3-70b-versatile": "Turbo",
+      "deepseek-chat": "Turbo",
+      "deepseek-reasoner": "DeepSeek Pro",
     };
     if (modelNames[modelId]) return modelNames[modelId];
+    if (modelId.includes("deepseek")) return "DeepSeek";
     const apexModel = apexData?.models.find(m => m.id === modelId);
     if (apexModel) return apexModel.name;
     if (modelId.includes("apex")) return "Apex";
@@ -626,7 +627,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
                     <Scale size={11} className="text-slate-400" />
                     Standard
                   </div>
-                  <div className="text-[10px] text-slate-500 mt-0.5">Fast, reliable responses</div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">Groq AI - Fast, reliable responses</div>
                 </button>
                 {canUseTurbo && (
                   <button
@@ -637,7 +638,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
                       <Zap size={11} className="text-purple-500" />
                       Turbo
                     </div>
-                    <div className="text-[10px] text-slate-500 mt-0.5">Ultra-fast, deeper analysis</div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">DeepSeek - Deep reasoning & analysis</div>
                   </button>
                 )}
                 {!canUseTurbo && (
@@ -681,7 +682,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
 
           <span className={`text-[9px] tracking-wide ${currentModeName().color}`}>
             {aiMode === "standard" ? "" :
-              aiMode === "turbo" ? "Ultra-fast mode" :
+              aiMode === "turbo" ? "DeepSeek deep reasoning" :
               `Using ${currentModeName().name}`}
           </span>
         </div>
