@@ -6,7 +6,7 @@ import { Redirect } from "wouter";
 import {
   Shield, Users, BarChart3, Database, Upload, Trash2, Crown,
   UserCheck, UserX, Loader2, FileText, AlertTriangle, Plus,
-  Scale, Pencil, X, Check, FileUp, Search
+  Scale, Pencil, X, Check, FileUp, Search, AlertOctagon
 } from "lucide-react";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -539,6 +539,7 @@ function KnowledgeSection() {
   const [uploadCategory, setUploadCategory] = useState("general");
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isUploading, setIsUploading] = useState(false);
+  const [showDeleteAllConfirm, setShowDeleteAllConfirm] = useState(false);
 
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
@@ -550,6 +551,22 @@ function KnowledgeSection() {
     },
     onError: () => {
       toast({ title: "Failed to delete", variant: "destructive" });
+    },
+  });
+
+  const deleteAllMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("DELETE", "/api/admin/knowledge");
+      return res.json();
+    },
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/knowledge"] });
+      toast({ title: `${data.deleted} document${data.deleted !== 1 ? "s" : ""} deleted` });
+      setShowDeleteAllConfirm(false);
+    },
+    onError: () => {
+      toast({ title: "Failed to delete all documents", variant: "destructive" });
+      setShowDeleteAllConfirm(false);
     },
   });
 
@@ -697,11 +714,45 @@ function KnowledgeSection() {
       </Card>
 
       <div className="space-y-3">
-        <div className="flex items-center gap-3">
-          <Database size={16} className="text-amber-500" />
-          <span className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-500">
-            Vault Documents ({docs?.length || 0})
-          </span>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Database size={16} className="text-amber-500" />
+            <span className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-500">
+              Vault Documents ({docs?.length || 0})
+            </span>
+          </div>
+          {(docs?.length || 0) > 0 && !showDeleteAllConfirm && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-red-400 hover:text-red-300 hover:bg-red-500/10 text-[9px] font-bold uppercase tracking-widest gap-1.5"
+              onClick={() => setShowDeleteAllConfirm(true)}
+            >
+              <Trash2 size={12} /> Delete All
+            </Button>
+          )}
+          {showDeleteAllConfirm && (
+            <div className="flex items-center gap-2 bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
+              <AlertOctagon size={14} className="text-red-400 flex-shrink-0" />
+              <span className="text-[10px] text-red-300 font-bold">Delete all {docs?.length} documents?</span>
+              <Button
+                size="sm"
+                className="bg-red-600 hover:bg-red-700 text-white text-[9px] font-bold h-7 px-3 rounded-lg"
+                onClick={() => deleteAllMutation.mutate()}
+                disabled={deleteAllMutation.isPending}
+              >
+                {deleteAllMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : "Confirm"}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-slate-400 text-[9px] h-7 px-2 rounded-lg"
+                onClick={() => setShowDeleteAllConfirm(false)}
+              >
+                Cancel
+              </Button>
+            </div>
+          )}
         </div>
 
         {isLoading ? (
@@ -774,6 +825,7 @@ function CaseLawSection() {
   const [extractProgress, setExtractProgress] = useState({ current: 0, total: 0, currentFile: "" });
   const [isAutoScanning, setIsAutoScanning] = useState(false);
   const [formData, setFormData] = useState({ citation: "", court: "", title: "", summary: "", keywords: "" });
+  const [showDeleteAllConfirm, setShowDeleteAllConfirm] = useState(false);
 
   const createMutation = useMutation({
     mutationFn: async (data: typeof formData) => {
@@ -816,6 +868,22 @@ function CaseLawSection() {
       toast({ title: "Case law entry removed" });
     },
     onError: () => toast({ title: "Failed to delete case law", variant: "destructive" }),
+  });
+
+  const deleteAllCaseLawMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("DELETE", "/api/admin/case-law");
+      return res.json();
+    },
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/case-law"] });
+      toast({ title: `${data.deleted} case law entr${data.deleted !== 1 ? "ies" : "y"} deleted` });
+      setShowDeleteAllConfirm(false);
+    },
+    onError: () => {
+      toast({ title: "Failed to delete all case law", variant: "destructive" });
+      setShowDeleteAllConfirm(false);
+    },
   });
 
   const saveBulkMutation = useMutation({
@@ -1148,6 +1216,47 @@ function CaseLawSection() {
         </Card>
       )}
 
+      <div className="flex items-center justify-between gap-3 mt-4">
+        <div className="flex items-center gap-3">
+          <Scale size={16} className="text-amber-500" />
+          <span className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-500">
+            Case Law Entries ({caseLawEntries?.length || 0})
+          </span>
+        </div>
+        {(caseLawEntries?.length || 0) > 0 && !showDeleteAllConfirm && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-red-400 hover:text-red-300 hover:bg-red-500/10 text-[9px] font-bold uppercase tracking-widest gap-1.5"
+            onClick={() => setShowDeleteAllConfirm(true)}
+          >
+            <Trash2 size={12} /> Delete All
+          </Button>
+        )}
+        {showDeleteAllConfirm && (
+          <div className="flex items-center gap-2 bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
+            <AlertOctagon size={14} className="text-red-400 flex-shrink-0" />
+            <span className="text-[10px] text-red-300 font-bold">Delete all {caseLawEntries?.length} entries?</span>
+            <Button
+              size="sm"
+              className="bg-red-600 hover:bg-red-700 text-white text-[9px] font-bold h-7 px-3 rounded-lg"
+              onClick={() => deleteAllCaseLawMutation.mutate()}
+              disabled={deleteAllCaseLawMutation.isPending}
+            >
+              {deleteAllCaseLawMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : "Confirm"}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-slate-400 text-[9px] h-7 px-2 rounded-lg"
+              onClick={() => setShowDeleteAllConfirm(false)}
+            >
+              Cancel
+            </Button>
+          </div>
+        )}
+      </div>
+
       {isLoading ? (
         <div className="flex items-center justify-center py-12">
           <Loader2 className="animate-spin text-amber-500" size={24} />
@@ -1212,6 +1321,7 @@ function StatuteDocumentsSection() {
   const { data: docs, isLoading } = useQuery<StatuteDoc[]>({ queryKey: ["/api/admin/statute-documents"] });
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isUploading, setIsUploading] = useState(false);
+  const [showDeleteAllConfirm, setShowDeleteAllConfirm] = useState(false);
 
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
@@ -1223,6 +1333,22 @@ function StatuteDocumentsSection() {
     },
     onError: () => {
       toast({ title: "Failed to delete", variant: "destructive" });
+    },
+  });
+
+  const deleteAllMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("DELETE", "/api/admin/statute-documents");
+      return res.json();
+    },
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/statute-documents"] });
+      toast({ title: `${data.deleted} statute document${data.deleted !== 1 ? "s" : ""} deleted` });
+      setShowDeleteAllConfirm(false);
+    },
+    onError: () => {
+      toast({ title: "Failed to delete all statute documents", variant: "destructive" });
+      setShowDeleteAllConfirm(false);
     },
   });
 
@@ -1307,11 +1433,45 @@ function StatuteDocumentsSection() {
       </Card>
 
       <div className="space-y-3">
-        <div className="flex items-center gap-3">
-          <FileText size={16} className="text-amber-500" />
-          <span className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-500">
-            Statute Library ({docs?.length || 0})
-          </span>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <FileText size={16} className="text-amber-500" />
+            <span className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-500">
+              Statute Library ({docs?.length || 0})
+            </span>
+          </div>
+          {(docs?.length || 0) > 0 && !showDeleteAllConfirm && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-red-400 hover:text-red-300 hover:bg-red-500/10 text-[9px] font-bold uppercase tracking-widest gap-1.5"
+              onClick={() => setShowDeleteAllConfirm(true)}
+            >
+              <Trash2 size={12} /> Delete All
+            </Button>
+          )}
+          {showDeleteAllConfirm && (
+            <div className="flex items-center gap-2 bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
+              <AlertOctagon size={14} className="text-red-400 flex-shrink-0" />
+              <span className="text-[10px] text-red-300 font-bold">Delete all {docs?.length} documents?</span>
+              <Button
+                size="sm"
+                className="bg-red-600 hover:bg-red-700 text-white text-[9px] font-bold h-7 px-3 rounded-lg"
+                onClick={() => deleteAllMutation.mutate()}
+                disabled={deleteAllMutation.isPending}
+              >
+                {deleteAllMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : "Confirm"}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-slate-400 text-[9px] h-7 px-2 rounded-lg"
+                onClick={() => setShowDeleteAllConfirm(false)}
+              >
+                Cancel
+              </Button>
+            </div>
+          )}
         </div>
 
         {isLoading ? (

@@ -57,6 +57,7 @@ export interface IStorage {
   createCaseLaw(entry: InsertCaseLaw): Promise<CaseLaw>;
   updateCaseLaw(id: number, entry: Partial<InsertCaseLaw>): Promise<CaseLaw | undefined>;
   deleteCaseLaw(id: number): Promise<void>;
+  deleteAllCaseLaw(): Promise<number>;
   bulkCreateCaseLaw(entries: InsertCaseLaw[]): Promise<CaseLaw[]>;
 
   getGithubKnowledgeCount(): Promise<number>;
@@ -88,6 +89,7 @@ export interface IStorage {
   addAdminKnowledge(entry: InsertAdminKnowledge): Promise<AdminKnowledge>;
   getAllAdminKnowledge(): Promise<AdminKnowledge[]>;
   deleteAdminKnowledge(id: number): Promise<void>;
+  deleteAllAdminKnowledge(): Promise<number>;
   searchAdminKnowledge(query: string, limit?: number): Promise<AdminKnowledge[]>;
 
   getSavedJudgments(userId: string): Promise<SavedJudgment[]>;
@@ -98,6 +100,7 @@ export interface IStorage {
   getAllStatuteDocuments(): Promise<StatuteDocument[]>;
   getStatuteDocument(id: number): Promise<StatuteDocument | undefined>;
   deleteStatuteDocument(id: number): Promise<void>;
+  deleteAllStatuteDocuments(): Promise<number>;
   searchStatuteDocuments(query: string, limit?: number): Promise<StatuteDocument[]>;
 
   createOrganization(org: InsertOrganization): Promise<Organization>;
@@ -278,6 +281,13 @@ export class DatabaseStorage implements IStorage {
 
   async deleteCaseLaw(id: number): Promise<void> {
     await db.delete(caseLaw).where(eq(caseLaw.id, id));
+  }
+
+  async deleteAllCaseLaw(): Promise<number> {
+    const all = await db.select({ id: caseLaw.id }).from(caseLaw);
+    if (all.length === 0) return 0;
+    await db.delete(caseLaw);
+    return all.length;
   }
 
   async bulkCreateCaseLaw(entries: InsertCaseLaw[]): Promise<CaseLaw[]> {
@@ -531,6 +541,13 @@ export class DatabaseStorage implements IStorage {
     await db.delete(adminKnowledge).where(eq(adminKnowledge.id, id));
   }
 
+  async deleteAllAdminKnowledge(): Promise<number> {
+    const all = await db.select({ id: adminKnowledge.id }).from(adminKnowledge);
+    if (all.length === 0) return 0;
+    await db.delete(adminKnowledge);
+    return all.length;
+  }
+
   async searchAdminKnowledge(query: string, limit: number = 5): Promise<AdminKnowledge[]> {
     const words = query.toLowerCase().split(/\s+/).filter(w => w.length > 2);
     if (words.length === 0) return [];
@@ -580,6 +597,13 @@ export class DatabaseStorage implements IStorage {
 
   async deleteStatuteDocument(id: number): Promise<void> {
     await db.delete(statuteDocuments).where(eq(statuteDocuments.id, id));
+  }
+
+  async deleteAllStatuteDocuments(): Promise<number> {
+    const all = await db.select({ id: statuteDocuments.id }).from(statuteDocuments);
+    if (all.length === 0) return 0;
+    await db.delete(statuteDocuments);
+    return all.length;
   }
 
   async searchStatuteDocuments(query: string, limit: number = 20): Promise<StatuteDocument[]> {

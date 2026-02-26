@@ -1696,6 +1696,17 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
     }
   });
 
+  app.delete("/api/admin/knowledge", async (req, res) => {
+    if (!(await isAdmin(req, res))) return;
+    try {
+      const count = await storage.deleteAllAdminKnowledge();
+      res.json({ deleted: count });
+    } catch (err) {
+      console.error("Error deleting all knowledge:", err);
+      res.status(500).json({ message: "Failed to delete all knowledge documents" });
+    }
+  });
+
   // ====== ADMIN CASE LAW MANAGEMENT ======
   app.get("/api/admin/case-law", async (req, res) => {
     if (!(await isAdmin(req, res))) return;
@@ -1755,6 +1766,17 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
     } catch (err) {
       console.error("Error deleting case law:", err);
       res.status(500).json({ message: "Failed to delete case law" });
+    }
+  });
+
+  app.delete("/api/admin/case-law", async (req, res) => {
+    if (!(await isAdmin(req, res))) return;
+    try {
+      const count = await storage.deleteAllCaseLaw();
+      res.json({ deleted: count });
+    } catch (err) {
+      console.error("Error deleting all case law:", err);
+      res.status(500).json({ message: "Failed to delete all case law" });
     }
   });
 
@@ -2056,6 +2078,17 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
     } catch (err) {
       console.error("Error deleting statute document:", err);
       res.status(500).json({ message: "Failed to delete statute document" });
+    }
+  });
+
+  app.delete("/api/admin/statute-documents", async (req, res) => {
+    if (!(await isAdmin(req, res))) return;
+    try {
+      const count = await storage.deleteAllStatuteDocuments();
+      res.json({ deleted: count });
+    } catch (err) {
+      console.error("Error deleting all statute documents:", err);
+      res.status(500).json({ message: "Failed to delete all statute documents" });
     }
   });
 

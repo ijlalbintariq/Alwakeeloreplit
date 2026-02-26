@@ -298,6 +298,21 @@ export default function JudgmentViewPage() {
           </div>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
+          {sourceDocData?.found && sourceDocData.hasSource && (
+            <button
+              onClick={loadSourceContent}
+              disabled={isLoadingSourceContent}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600/10 text-emerald-400 text-[9px] font-bold uppercase tracking-widest rounded-lg hover:bg-emerald-600/20 transition-all disabled:opacity-50"
+              title="View linked case law document"
+            >
+              {isLoadingSourceContent ? (
+                <Loader2 size={12} className="animate-spin" />
+              ) : (
+                <BookOpen size={12} />
+              )}
+              Case Doc
+            </button>
+          )}
           <button
             onClick={() => generateJudgmentPDF(judgment, summaryData)}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600/10 text-blue-400 text-[9px] font-bold uppercase tracking-widest rounded-lg hover:bg-blue-600/20 transition-all"
@@ -462,28 +477,6 @@ export default function JudgmentViewPage() {
                     )}
                   </div>
                 )}
-              </div>
-            )}
-
-            {sourceDocData?.found && sourceDocData.hasSource && (
-              <div className="mt-8">
-                <button
-                  onClick={loadSourceContent}
-                  disabled={isLoadingSourceContent}
-                  className="inline-flex items-center gap-2 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-black uppercase tracking-widest py-3 px-5 rounded-xl hover:bg-emerald-500/20 transition-all disabled:opacity-50"
-                >
-                  {isLoadingSourceContent ? (
-                    <Loader2 size={14} className="animate-spin" />
-                  ) : (
-                    <FileText size={14} />
-                  )}
-                  {isLoadingSourceContent ? "Loading..." : "Open Case Law Document"}
-                  {sourceDocData.sourceFilename && (
-                    <span className="text-emerald-500/50 ml-1 normal-case font-normal">
-                      ({sourceDocData.sourceFilename})
-                    </span>
-                  )}
-                </button>
               </div>
             )}
 
