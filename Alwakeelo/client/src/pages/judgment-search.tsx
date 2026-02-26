@@ -90,8 +90,9 @@ export default function JudgmentSearchPage() {
       const items = Array.isArray(ext) ? ext : (ext.judgments || ext.results || []);
       setExternalResults(items.map((r: any) => ({ ...r, source: "external" })));
     } catch (e: any) {
+      console.error("[Judgment Search] AI search error:", e?.message || e);
       const isLimit = e?.message?.includes("429");
-      setSearchError(isLimit ? "Monthly query limit reached. Upgrade your plan for more searches." : "AI research feed unavailable.");
+      setSearchError(isLimit ? "Monthly query limit reached. Upgrade your plan for more searches." : "AI research feed temporarily unavailable. Please try again.");
       if (isLimit) queryClient.invalidateQueries({ queryKey: ["/api/usage"] });
     }
     setIsExternalLoading(false);
@@ -122,8 +123,9 @@ export default function JudgmentSearchPage() {
       const items = Array.isArray(ext) ? ext : (ext.judgments || ext.results || []);
       setExternalResults(items.map((r: any) => ({ ...r, source: "external" })));
     } catch (e: any) {
+      console.error("[Judgment Search] AI search error:", e?.message || e);
       const isLimit = e?.message?.includes("429");
-      setSearchError(isLimit ? "Monthly query limit reached. Upgrade your plan for more searches." : "AI research feed unavailable.");
+      setSearchError(isLimit ? "Monthly query limit reached. Upgrade your plan for more searches." : "AI research feed temporarily unavailable. Please try again.");
       if (isLimit) queryClient.invalidateQueries({ queryKey: ["/api/usage"] });
     }
     setIsExternalLoading(false);

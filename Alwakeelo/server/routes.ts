@@ -1179,9 +1179,9 @@ export async function registerRoutes(
         parsed = { judgments: [] };
       }
       res.json(parsed.judgments || []);
-    } catch (err) {
-      console.error("Error searching judgments:", err);
-      res.status(500).json({ message: "Failed to search judgments" });
+    } catch (err: any) {
+      console.error("Error searching judgments:", err?.message || err, err?.stack);
+      res.status(500).json({ message: "Failed to search judgments", error: err?.message || "Unknown error" });
     }
   });
 
