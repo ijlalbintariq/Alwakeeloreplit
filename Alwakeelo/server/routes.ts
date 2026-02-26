@@ -4,7 +4,6 @@ import { storage } from "./storage";
 import { api } from "@shared/routes";
 import { z } from "zod";
 import { setupAuth, registerAuthRoutes } from "./replit_integrations/auth";
-import { GoogleGenAI } from "@google/genai";
 import { insertBookmarkSchema, insertSearchHistorySchema, statutes, caseLaw, threads, TIER_LIMITS } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
@@ -17,16 +16,6 @@ import mammoth from "mammoth";
 import { isApexAvailable, getApexModelsForTier, chatWithApex, type ApexModel } from "./apex-ai";
 import { chatWithOpenRouter, streamWithOpenRouter, isOpenRouterAvailable, getOpenRouterModelName } from "./openrouter";
 
-let _ai: GoogleGenAI | null = null;
-function getAI(): GoogleGenAI {
-  if (!_ai) {
-    if (!process.env.GOOGLE_API_KEY) {
-      throw new Error("GOOGLE_API_KEY environment variable is not set");
-    }
-    _ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_API_KEY });
-  }
-  return _ai;
-}
 
 const TOKEN_LIMITS = {
   chat: 4096,
@@ -56,27 +45,15 @@ function estimateCost(model: string, inputText: string, outputText: string): num
 }
 
 async function callStandardAI(systemPrompt: string, contents: Array<{ role: string; parts: Array<{ text: string }> }>, maxTokens: number): Promise<{ text: string; model: string }> {
-  if (isOpenRouterAvailable()) {
-    try {
-      const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
-        { role: "system", content: systemPrompt },
-        ...contents.map(c => ({
-          role: (c.role === "model" ? "assistant" : "user") as "user" | "assistant",
-          content: c.parts.map(p => p.text).join("\n"),
-        })),
-      ];
-      const result = await chatWithOpenRouter({ messages, maxTokens });
-      return { text: result.content, model: result.model };
-    } catch (orErr) {
-      console.error("[OpenRouter] Error, falling back to Gemini flash:", orErr instanceof Error ? orErr.message : orErr);
-    }
-  }
-  const completion = await getAI().models.generateContent({
-    model: "gemini-3-flash-preview",
-    contents,
-    config: { maxOutputTokens: maxTokens, systemInstruction: systemPrompt },
-  });
-  return { text: completion.text || "I apologize, I could not generate a response.", model: "gemini-3-flash-preview" };
+  const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+    { role: "system", content: systemPrompt },
+    ...contents.map(c => ({
+      role: (c.role === "model" ? "assistant" : "user") as "user" | "assistant",
+      content: c.parts.map(p => p.text).join("\n"),
+    })),
+  ];
+  const result = await chatWithOpenRouter({ messages, maxTokens });
+  return { text: result.content, model: result.model };
 }
 
 async function callStandardAISimple(systemPrompt: string, userText: string, maxTokens: number): Promise<{ text: string; model: string }> {
@@ -916,18 +893,18 @@ export async function registerRoutes(
       }
 
       const base64Audio = file.buffer.toString("base64");
-      const result = await getAI().models.generateContent({
-        model: "gemini-2.0-flash",
-        contents: [{
+      const result = await chatWithOpenRouter({
+        messages: [{
           role: "user",
-          parts: [
-            { inlineData: { mimeType: file.mimetype, data: base64Audio } },
-            { text: "Transcribe this audio accurately. Return ONLY the transcription text, nothing else. If the audio is in Urdu or another language, transcribe it in that language." }
-          ]
+          content: [
+            { type: "input_audio", input_audio: { data: base64Audio, format: file.mimetype.includes("wav") ? "wav" : "mp3" } },
+            { type: "text", text: "Transcribe this audio accurately. Return ONLY the transcription text, nothing else. If the audio is in Urdu or another language, transcribe it in that language." }
+          ] as any,
         }],
+        maxTokens: 2048,
       });
 
-      const transcription = result.text || "";
+      const transcription = result.content || "";
       if (!transcription.trim()) {
         return res.status(400).json({ message: "Could not transcribe audio. The audio may be too short or unclear." });
       }
@@ -951,7 +928,6 @@ export async function registerRoutes(
         body = { ...body, messages: JSON.parse(body.messages) };
       }
       const { messages: userMessages, type } = body as { messages: Array<{ role: string; content: string }>; type: string };
-      const turbo = body.turbo === true || body.turbo === "true";
       const useStream = body.stream === true || body.stream === "true";
 
       const files = req.files as Express.Multer.File[] | undefined;
@@ -981,8 +957,6 @@ export async function registerRoutes(
       }
 
       const userTier = await storage.getUserTier(userId);
-      const canUseTurbo = turbo && (userTier === "pro" || userTier === "enterprise");
-      const isEnterprise = userTier === "enterprise";
 
       let systemPrompt = getLegalSystemPrompt();
       if (type === "draft" || type === "contract-drafting") {
@@ -1006,14 +980,13 @@ export async function registerRoutes(
       if (attachmentContext) {
         systemPrompt += `\n\nATTACHED DOCUMENTS FROM USER:\nThe user has attached the following documents for your reference. Analyze them carefully and use them to inform your response.${attachmentContext}`;
       }
-      const useGeminiTurbo = canUseTurbo || isEnterprise;
-      let usedModel = useGeminiTurbo ? "gemini-3-pro-preview" : getOpenRouterModelName();
+      let usedModel = getOpenRouterModelName();
       const featureKey = (type === "draft" || type === "contract-drafting") ? type : "chat";
       const tokenLimit = TOKEN_LIMITS[featureKey as keyof typeof TOKEN_LIMITS] || TOKEN_LIMITS.chat;
       const systemPromptFull = systemPrompt + knowledgeContext;
 
       const cacheRaw = lastUserMessage ? lastUserMessage.content : JSON.stringify(userMessages);
-      const cacheKey = `${cacheRaw}::type=${featureKey}::turbo=${!!canUseTurbo}`;
+      const cacheKey = `${cacheRaw}::type=${featureKey}`;
       const normalized = normalizeQuery(cacheKey);
       const hash = hashQuery("ai-chat", normalized);
 
@@ -1033,63 +1006,23 @@ export async function registerRoutes(
 
         let fullContent = "";
         try {
-          if (useGeminiTurbo) {
-            const streamResponse = await getAI().models.generateContentStream({
-              model: usedModel,
-              contents: geminiContents,
-              config: { maxOutputTokens: tokenLimit, systemInstruction: systemPromptFull },
-            });
-            for await (const chunk of streamResponse) {
-              const text = chunk.text || "";
-              if (text) { fullContent += text; res.write(`data: ${JSON.stringify({ text })}\n\n`); }
-            }
-          } else {
-            const orMessages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
-              { role: "system", content: systemPromptFull },
-              ...geminiContents.map(c => ({
-                role: (c.role === "model" ? "assistant" : "user") as "user" | "assistant",
-                content: c.parts.map(p => p.text).join("\n"),
-              })),
-            ];
-            for await (const text of streamWithOpenRouter({ messages: orMessages, maxTokens: tokenLimit })) {
-              fullContent += text;
-              res.write(`data: ${JSON.stringify({ text })}\n\n`);
-            }
+          const orMessages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+            { role: "system", content: systemPromptFull },
+            ...geminiContents.map(c => ({
+              role: (c.role === "model" ? "assistant" : "user") as "user" | "assistant",
+              content: c.parts.map(p => p.text).join("\n"),
+            })),
+          ];
+          usedModel = getOpenRouterModelName();
+          for await (const text of streamWithOpenRouter({ messages: orMessages, maxTokens: tokenLimit })) {
+            fullContent += text;
+            res.write(`data: ${JSON.stringify({ text })}\n\n`);
           }
         } catch (streamErr: any) {
-          if (useGeminiTurbo && (streamErr?.status === 429 || streamErr?.message?.includes("quota") || streamErr?.message?.includes("rate"))) {
-            console.log("[AI Chat] Pro model quota exceeded, falling back to OpenRouter (stream)");
-            usedModel = getOpenRouterModelName();
-            fullContent = "";
-            const orMessages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
-              { role: "system", content: systemPromptFull },
-              ...geminiContents.map(c => ({
-                role: (c.role === "model" ? "assistant" : "user") as "user" | "assistant",
-                content: c.parts.map(p => p.text).join("\n"),
-              })),
-            ];
-            for await (const text of streamWithOpenRouter({ messages: orMessages, maxTokens: tokenLimit })) {
-              fullContent += text;
-              res.write(`data: ${JSON.stringify({ text })}\n\n`);
-            }
-          } else if (!useGeminiTurbo) {
-            console.error("[AI Chat] OpenRouter stream error, falling back to Gemini flash (stream):", streamErr?.message || streamErr);
-            usedModel = "gemini-3-flash-preview";
-            fullContent = "";
-            const fallbackStream = await getAI().models.generateContentStream({
-              model: usedModel,
-              contents: geminiContents,
-              config: { maxOutputTokens: tokenLimit, systemInstruction: systemPromptFull },
-            });
-            for await (const chunk of fallbackStream) {
-              const text = chunk.text || "";
-              if (text) { fullContent += text; res.write(`data: ${JSON.stringify({ text })}\n\n`); }
-            }
-          } else {
-            res.write(`data: ${JSON.stringify({ error: "Failed to generate response" })}\n\n`);
-            res.end();
-            return;
-          }
+          console.error("[AI Chat] Stream error:", streamErr?.message || streamErr);
+          res.write(`data: ${JSON.stringify({ error: "Failed to generate response" })}\n\n`);
+          res.end();
+          return;
         }
 
         res.write(`data: ${JSON.stringify({ done: true, model: usedModel })}\n\n`);
@@ -1110,30 +1043,9 @@ export async function registerRoutes(
         return;
       }
 
-      const completion = await (async () => {
-        try {
-          if (useGeminiTurbo) {
-            const result = await getAI().models.generateContent({
-              model: usedModel,
-              contents: geminiContents,
-              config: { maxOutputTokens: tokenLimit, systemInstruction: systemPromptFull },
-            });
-            return result.text || "I apologize, I could not generate a response.";
-          } else {
-            const result = await callStandardAI(systemPromptFull, geminiContents, tokenLimit);
-            usedModel = result.model;
-            return result.text;
-          }
-        } catch (turboErr: any) {
-          if (useGeminiTurbo && (turboErr?.status === 429 || turboErr?.message?.includes("quota") || turboErr?.message?.includes("rate"))) {
-            console.log("[AI Chat] Pro model quota exceeded, falling back to OpenRouter");
-            const result = await callStandardAI(systemPromptFull, geminiContents, tokenLimit);
-            usedModel = result.model;
-            return result.text;
-          }
-          throw turboErr;
-        }
-      })();
+      const result = await callStandardAI(systemPromptFull, geminiContents, tokenLimit);
+      usedModel = result.model;
+      const completion = result.text;
 
       const inputText = systemPromptFull + userMessages.map(m => m.content).join(" ");
       await logUsageCost(userId, featureKey, usedModel, inputText, completion);
@@ -1432,35 +1344,15 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
       const { shortTitle, section, description } = req.body as { shortTitle: string; section: string; description: string };
       const cacheKey = `${shortTitle}::${section}::${description}`;
 
-      let briefModel = "gemini-3-pro-preview";
+      let briefModel = getOpenRouterModelName();
       const { content: brief, fromCache } = await getCachedOrCall("brief", cacheKey, async () => {
         const knowledgeContext = await gatherKnowledgeContext(`${shortTitle} ${section} ${description}`);
         const sysInstruction = `${getLegalSystemPrompt()}\n\nYou are generating a detailed legal brief about a specific statute or legal provision. Provide comprehensive analysis including: scope, application, relevant case law citations, practical implications, and strategic considerations. Use the "Extensive yet Brief" style.${knowledgeContext}`;
         const userInput = `Generate a detailed legal brief for:\nTitle: ${shortTitle}\nSection: ${section}\nDescription: ${description}`;
-        try {
-          const completion = await getAI().models.generateContent({
-            model: briefModel,
-            contents: [
-              { role: "user", parts: [{ text: userInput }] },
-            ],
-            config: {
-              maxOutputTokens: TOKEN_LIMITS.brief,
-              systemInstruction: sysInstruction,
-            },
-          });
-          const result = completion.text || "Unable to generate brief.";
-          await logUsageCost(userId, "brief", briefModel, sysInstruction + userInput, result);
-          return result;
-        } catch (proErr: any) {
-          if (proErr?.status === 429 || proErr?.message?.includes("quota") || proErr?.message?.includes("rate")) {
-            console.log("[Brief] Pro model quota exceeded, falling back to OpenRouter");
-            const fallbackResult = await callStandardAISimple(sysInstruction, userInput, TOKEN_LIMITS.brief);
-            briefModel = fallbackResult.model;
-            await logUsageCost(userId, "brief", briefModel, sysInstruction + userInput, fallbackResult.text);
-            return fallbackResult.text;
-          }
-          throw proErr;
-        }
+        const result = await callStandardAISimple(sysInstruction, userInput, TOKEN_LIMITS.brief);
+        briefModel = result.model;
+        await logUsageCost(userId, "brief", briefModel, sysInstruction + userInput, result.text);
+        return result.text;
       });
 
       res.json({ brief });

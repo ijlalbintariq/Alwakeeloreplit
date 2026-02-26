@@ -1,7 +1,7 @@
 # Al Wakeelo — Full Developer Reference Guide
 
 **Version**: Current (February 2026)  
-**Stack**: React + TypeScript (frontend) · Express.js + TypeScript (backend) · PostgreSQL + Drizzle ORM · Google Gemini AI · Kimi K2.5 (Apex)
+**Stack**: React + TypeScript (frontend) · Express.js + TypeScript (backend) · PostgreSQL + Drizzle ORM · OpenRouter AI · Kimi K2.5 (Apex)
 
 ---
 
@@ -46,7 +46,7 @@
 
 Al Wakeelo is an AI-powered Pakistani legal assistant web application. It provides:
 
-- A chat interface where users consult an AI legal advisor (Google Gemini / Kimi K2.5)
+- A chat interface where users consult an AI legal advisor (OpenRouter / Kimi K2.5)
 - Pakistani judgment search and case law lookup
 - Pakistani statute search with table-of-contents navigation
 - AI-powered legal document and contract drafting
@@ -146,7 +146,7 @@ Alwakeelo/
 | ORM | Drizzle ORM + drizzle-kit |
 | Sessions | express-session + connect-pg-simple |
 | Auth | bcryptjs (password hashing), Passport.js (Google OAuth) |
-| Primary AI | Google Gemini via @google/genai SDK |
+| Primary AI | OpenRouter API (OpenAI-compatible SDK) |
 | Secondary AI | Kimi K2.5 via Moonshot API (OpenAI-compatible) |
 | File processing | multer (upload), unpdf (PDF text), mammoth (DOCX text) |
 | Email | Resend API (password reset emails) |
@@ -158,7 +158,7 @@ Alwakeelo/
 | Variable | Required | Purpose |
 |---|---|---|
 | `DATABASE_URL` | Yes | PostgreSQL connection string |
-| `GOOGLE_API_KEY` | Yes | Google Gemini AI API key |
+| `OPENROUTER_API_KEY` | Yes | OpenRouter API key for all AI features |
 | `SESSION_SECRET` | Yes | express-session signing secret |
 | `GOOGLE_CLIENT_ID` | Optional | Google OAuth client ID |
 | `GOOGLE_CLIENT_SECRET` | Optional | Google OAuth client secret |
@@ -465,9 +465,7 @@ logUsageCost(userId, feature, model, inputText, outputText)
 ```
 - Estimates tokens: `Math.ceil(text.length / 4)`
 - Calculates cost: `(tokens / 1000) * rate_per_1k`
-- Cost rates:
-  - gemini-3-flash-preview: $0.00015/1K input, $0.0006/1K output
-  - gemini-3-pro-preview: $0.00125/1K input, $0.005/1K output
+- Cost rates are estimated per model via OpenRouter pricing
 - Inserts row into `usageTracking`
 
 ### Frontend Usage Display
@@ -488,17 +486,16 @@ Dashboard shows a progress bar; warnings appear at 80% and 100%.
 
 ## 8. AI Integration Architecture
 
-### 8.1 Google Gemini
+### 8.1 OpenRouter (Primary AI Provider)
 
-**SDK**: `@google/genai`  
-**Config**: `GOOGLE_API_KEY` environment variable  
-**Initialization**: `getAI()` function (lazy singleton)
+**SDK**: `openai` (OpenAI-compatible)  
+**Config**: `OPENROUTER_API_KEY` environment variable  
+**File**: `server/openrouter.ts`  
+**Base URL**: `https://openrouter.ai/api/v1`
 
-**Models used**:
-- `gemini-3-flash-preview` — Default; used for chat, search, summaries, drafting (free/pro/enterprise)
-- `gemini-3-pro-preview` — Upgraded model; used when `turbo: true` (Pro/Enterprise only) or for legal briefs
+**Model selection**: OpenRouter dynamically routes to whatever free model is available. The default model ID is configured as a constant but OpenRouter handles actual model selection based on availability.
 
-**Automatic fallback**: If the pro model returns a 429 (quota exceeded), the server transparently falls back to the flash model and re-tries, without the user knowing.
+**Used for**: All AI features — chat, judgment search, statute search, legal drafting, contract drafting, briefs, summaries, audio transcription.
 
 **Max token limits by feature**:
 ```typescript
@@ -561,7 +558,7 @@ Server → Client (SSE format):
 data: {"text": "The Pakistan"}\n\n
 data: {"text": " Penal Code"}\n\n
 data: {"text": " Section 302"}\n\n
-data: {"done": true, "model": "gemini-3-flash-preview"}\n\n
+data: {"done": true, "model": "google/gemini-2.0-flash-001"}\n\n
 ```
 
 Frontend reads the stream chunk by chunk, appending to the message content in real time using React state updates.
@@ -1147,10 +1144,7 @@ estimateTokens(text: string): number {
 ```
 
 ### Cost Rates (USD per 1K tokens)
-| Model | Input | Output |
-|---|---|---|
-| gemini-3-flash-preview | $0.00015 | $0.0006 |
-| gemini-3-pro-preview | $0.00125 | $0.005 |
+Cost rates are estimated based on the OpenRouter model used. Rates are configured in the `MODEL_COSTS` map in `server/routes.ts`.
 
 ### Analytics Aggregation
 `GET /api/admin/cost-analytics` runs:
