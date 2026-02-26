@@ -627,7 +627,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
                     <Scale size={11} className="text-slate-400" />
                     Standard
                   </div>
-                  <div className="text-[10px] text-slate-500 mt-0.5">Groq AI - Fast, reliable responses</div>
+                  <div className="text-[10px] text-slate-500 mt-0.5">Fast, reliable responses</div>
                 </button>
                 {canUseTurbo && (
                   <button
@@ -638,7 +638,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
                       <Zap size={11} className="text-purple-500" />
                       Turbo
                     </div>
-                    <div className="text-[10px] text-slate-500 mt-0.5">DeepSeek - Deep reasoning & analysis</div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">Deep reasoning & analysis</div>
                   </button>
                 )}
                 {!canUseTurbo && (
@@ -682,7 +682,7 @@ export function ChatModule({ type, title, initialMessage }: { type: string; titl
 
           <span className={`text-[9px] tracking-wide ${currentModeName().color}`}>
             {aiMode === "standard" ? "" :
-              aiMode === "turbo" ? "DeepSeek deep reasoning" :
+              aiMode === "turbo" ? "Deep reasoning mode" :
               `Using ${currentModeName().name}`}
           </span>
         </div>
