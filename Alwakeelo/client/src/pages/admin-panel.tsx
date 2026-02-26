@@ -553,6 +553,8 @@ function KnowledgeSection() {
     },
   });
 
+  const [uploadProgress, setUploadProgress] = useState({ current: 0, total: 0, uploaded: 0, errors: 0 });
+
   async function handleUpload() {
     if (selectedFiles.length === 0) {
       toast({ title: "Please select files to upload", variant: "destructive" });
@@ -560,36 +562,68 @@ function KnowledgeSection() {
     }
 
     setIsUploading(true);
+    const BATCH_SIZE = 25;
+    const totalFiles = selectedFiles.length;
+    let totalUploaded = 0;
+    let totalErrors = 0;
+    const allErrors: string[] = [];
+
+    setUploadProgress({ current: 0, total: totalFiles, uploaded: 0, errors: 0 });
+
     try {
-      const formData = new FormData();
-      formData.append("category", uploadCategory);
-      for (const file of selectedFiles) {
-        formData.append("files", file);
+      for (let i = 0; i < totalFiles; i += BATCH_SIZE) {
+        const batch = selectedFiles.slice(i, i + BATCH_SIZE);
+        const batchNum = Math.floor(i / BATCH_SIZE) + 1;
+        setUploadProgress({ current: i + batch.length, total: totalFiles, uploaded: totalUploaded, errors: totalErrors });
+
+        const formData = new FormData();
+        formData.append("category", uploadCategory);
+        for (const file of batch) {
+          formData.append("files", file);
+        }
+
+        try {
+          const res = await fetch("/api/admin/knowledge", {
+            method: "POST",
+            credentials: "include",
+            body: formData,
+          });
+
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({ message: "Upload failed" }));
+            totalErrors += batch.length;
+            allErrors.push(`Batch ${batchNum}: ${errData.message || "Upload failed"}`);
+            continue;
+          }
+
+          const data = await res.json();
+          totalUploaded += data.uploaded || 0;
+          if (data.errors?.length) {
+            totalErrors += data.errors.length;
+            allErrors.push(...data.errors);
+          }
+        } catch {
+          totalErrors += batch.length;
+          allErrors.push(`Batch ${batchNum}: Network error`);
+        }
       }
 
-      const res = await fetch("/api/admin/knowledge", {
-        method: "POST",
-        credentials: "include",
-        body: formData,
-      });
-
-      if (!res.ok) throw new Error("Upload failed");
-      const data = await res.json();
-
+      setUploadProgress({ current: totalFiles, total: totalFiles, uploaded: totalUploaded, errors: totalErrors });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/knowledge"] });
       setSelectedFiles([]);
       const fileInput = document.querySelector('[data-testid="input-knowledge-files"]') as HTMLInputElement;
       if (fileInput) fileInput.value = "";
 
-      let msg = `${data.uploaded} document${data.uploaded !== 1 ? "s" : ""} added to vault`;
-      if (data.errors?.length) {
-        msg += ` (${data.errors.length} skipped)`;
+      let msg = `${totalUploaded} document${totalUploaded !== 1 ? "s" : ""} added to vault`;
+      if (totalErrors > 0) {
+        msg += ` (${totalErrors} skipped)`;
       }
       toast({ title: msg });
     } catch {
       toast({ title: "Upload failed", variant: "destructive" });
     } finally {
       setIsUploading(false);
+      setUploadProgress({ current: 0, total: 0, uploaded: 0, errors: 0 });
     }
   }
 
@@ -618,11 +652,11 @@ function KnowledgeSection() {
 
           <div className="space-y-2">
             <label className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-500 block">
-              Select Files (.txt, .json, .csv, .pdf — select multiple)
+              Select Files (.txt, .json, .csv, .pdf, .docx — select multiple)
             </label>
             <Input
               type="file"
-              accept=".txt,.json,.csv,.pdf"
+              accept=".txt,.json,.csv,.pdf,.doc,.docx"
               multiple
               onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))}
               className="bg-slate-800 border-slate-700 rounded-xl text-xs file:text-slate-400 file:mr-4"
@@ -634,6 +668,21 @@ function KnowledgeSection() {
               </p>
             )}
           </div>
+
+          {isUploading && uploadProgress.total > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="text-slate-400">Uploading {uploadProgress.current} of {uploadProgress.total} files...</span>
+                <span className="text-amber-400 font-bold">{Math.round((uploadProgress.current / uploadProgress.total) * 100)}%</span>
+              </div>
+              <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                <div className="h-full bg-amber-500 rounded-full transition-all duration-300" style={{ width: `${(uploadProgress.current / uploadProgress.total) * 100}%` }} />
+              </div>
+              {uploadProgress.uploaded > 0 && (
+                <p className="text-[9px] text-emerald-400">{uploadProgress.uploaded} uploaded{uploadProgress.errors > 0 ? `, ${uploadProgress.errors} failed` : ""}</p>
+              )}
+            </div>
+          )}
 
           <Button
             onClick={handleUpload}

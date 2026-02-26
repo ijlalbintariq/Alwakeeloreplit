@@ -1642,7 +1642,7 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
     }
   });
 
-  app.post("/api/admin/knowledge", upload.array("files", 500), async (req, res) => {
+  app.post("/api/admin/knowledge", upload.array("files", 1000), async (req, res) => {
     if (!(await isAdmin(req, res))) return;
     try {
       const userId = getUserId(req)!;
