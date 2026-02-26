@@ -2006,7 +2006,11 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
         });
         savedDocId = savedDoc.id;
         console.log(`[Case Law Extract] Saved document as admin_knowledge id=${savedDocId}: "${docTitle}"`);
-        queueAutoExtraction(savedDocId, "admin", file.originalname, content);
+        queueAutoExtraction(content, `admin-knowledge:${file.originalname}`, {
+          sourceDocId: savedDocId,
+          sourceType: "admin",
+          sourceFilename: file.originalname,
+        });
       } catch (saveErr) {
         console.error("[Case Law Extract] Failed to save document to knowledge base:", saveErr);
       }
