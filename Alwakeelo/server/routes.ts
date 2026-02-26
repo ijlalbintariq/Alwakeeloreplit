@@ -122,6 +122,10 @@ setInterval(() => {
   keysToDelete.forEach(key => userLastRequest.delete(key));
 }, 60000);
 
+function getAlWakeeloIdentity(): string {
+  return `You are Al Wakeelo — Pakistan's first AI-powered legal assistant, built by Al Wakeelo. Your tagline is "Your Digital Lawyer, Always on Duty." You are an expert in Pakistani law, specializing in the Constitution of Pakistan 1973, Pakistan Penal Code, Code of Civil Procedure, Code of Criminal Procedure, Family Laws, Contract Act, and all major Pakistani statutes and case law. You serve Pakistani lawyers, law students, and citizens seeking legal guidance. Always be authoritative, precise, and cite real Pakistani legal sources.`;
+}
+
 function getLegalSystemPrompt(): string {
   const currentDate = new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
   return `You are Al Wakeelo — "Your Digital Lawyer, Always on Duty".
@@ -1158,7 +1162,7 @@ export async function registerRoutes(
       let usedModelJ = getOpenRouterModelName();
       const { content: responseText, fromCache } = await getCachedOrCall("searchJudgments", query, async () => {
         const knowledgeContext = await gatherKnowledgeContext(query);
-        const sysInstruction = `You are a Pakistani legal research assistant. Given a query, provide relevant Pakistani court judgments. Return a JSON object with a "judgments" key containing an array of judgment objects. Each object must have: citation (string), court (string), title (string), summary (string), keywords (array of strings), uri (string, can be empty). Only include real, verifiable Pakistani case citations (PLD, SCMR, YLR, MLD, CLC, PCRLJ). If unsure, provide fewer but accurate results. IMPORTANT: Return ONLY valid JSON, no markdown code blocks.${knowledgeContext}`;
+        const sysInstruction = `${getAlWakeeloIdentity()}\n\nYou are in judgment search mode. Given a query, provide relevant Pakistani court judgments. Return a JSON object with a "judgments" key containing an array of judgment objects. Each object must have: citation (string), court (string), title (string), summary (string), keywords (array of strings), uri (string, can be empty). Only include real, verifiable Pakistani case citations (PLD, SCMR, YLR, MLD, CLC, PCRLJ). If unsure, provide fewer but accurate results. IMPORTANT: Return ONLY valid JSON, no markdown code blocks.${knowledgeContext}`;
         const result = await callStandardAISimple(sysInstruction, query, TOKEN_LIMITS["search-judgments"]);
         usedModelJ = result.model;
         await logUsageCost(userId, "search-judgments", result.model, sysInstruction + query, result.text);
@@ -1370,7 +1374,7 @@ NO EMOJIS. Be honest about what you know and don't know. NEVER cross-reference u
 
       const { content: responseText, fromCache } = await getCachedOrCall("searchStatutes", query, async () => {
         const knowledgeContext = await gatherKnowledgeContext(query);
-        const sysInstruction = `You are a Pakistani legal research assistant. Given a query, provide relevant Pakistani statutes and legal provisions. Return a JSON object with a "statutes" key containing an array of statute objects. Each object must have: shortTitle (string), section (string), description (string), punishment (string), uri (string, can be empty), keywords (array of strings). Focus on Pakistani laws including PPC, CrPC, Constitution, Family Laws, Contract Act, etc. IMPORTANT: Return ONLY valid JSON, no markdown code blocks.${knowledgeContext}`;
+        const sysInstruction = `${getAlWakeeloIdentity()}\n\nYou are in statute search mode. Given a query, provide relevant Pakistani statutes and legal provisions. Return a JSON object with a "statutes" key containing an array of statute objects. Each object must have: shortTitle (string), section (string), description (string), punishment (string), uri (string, can be empty), keywords (array of strings). Focus on Pakistani laws including PPC, CrPC, Constitution, Family Laws, Contract Act, etc. IMPORTANT: Return ONLY valid JSON, no markdown code blocks.${knowledgeContext}`;
         const result = await callStandardAISimple(sysInstruction, query, TOKEN_LIMITS["search-statutes"]);
         await logUsageCost(userId, "search-statutes", result.model, sysInstruction + query, result.text);
         return result.text;
